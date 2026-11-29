@@ -108,7 +108,7 @@ const sourceGroups: {
     items: [
       { name: "Traefik access logs", status: "live" },
       { name: "Kubernetes API audit", status: "live" },
-      { name: "Keycloak", status: "next" },
+      { name: "Keycloak", status: "live" },
       { name: "Falco", status: "coming" },
       { name: "Trivy", status: "coming" },
       { name: "OPA Gatekeeper", status: "coming" },
@@ -265,7 +265,7 @@ const deployments = [
     points: [
       "Runs in any Kubernetes cluster, or deploy it with Ankra",
       "Endpoints via the Wazuh 5 agent, osquery or a webhook",
-      "Label a workload to detect on its logs: Traefik and the Kubernetes API audit log today, Keycloak next",
+      "Label a workload to detect on its logs: Traefik, Keycloak and the Kubernetes API audit log today",
       "The same Sigma rules as the AWS SIEM, each with tests",
       "Alerts to Slack and GitHub issues",
       "Search in Quickwit, with Grafana dashboards",
@@ -404,7 +404,7 @@ const comparison = [
   {
     label: "Kubernetes workloads",
     kubernetes:
-      "Traefik and the API audit log, inside the cluster. Next: Keycloak, then Falco, Trivy, OPA Gatekeeper and open-appsec",
+      "Traefik, Keycloak and the API audit log, inside the cluster. Coming: Falco, Trivy, OPA Gatekeeper and open-appsec",
     aws: "—",
   },
   {
