@@ -47,6 +47,7 @@ export const INTERNAL_SCANNERS: Record<string, string> = {
   "detect-dns-scanner": "DNS",
   "detect-whois-scanner": "WHOIS",
   "detect-traceroute-scanner": "Traceroute",
+  "detect-waf-scanner": "WAF",
   // The same scanners, by the name the detect-* images report in scan_results.
   "tls-scanner": "TLS",
   "http-headers-scanner": "HTTP security headers",
@@ -56,6 +57,7 @@ export const INTERNAL_SCANNERS: Record<string, string> = {
   "dns-scanner": "DNS",
   "whois-scanner": "WHOIS",
   "traceroute-scanner": "Traceroute",
+  "waf-scanner": "WAF",
   nmap: "Nmap",
   nikto: "Nikto",
   tsunami: "Tsunami",
