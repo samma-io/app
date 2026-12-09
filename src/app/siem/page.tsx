@@ -245,7 +245,7 @@ const platforms: {
     name: "Kubernetes with Ankra",
     description:
       "A managed Kubernetes deployment with Ankra, without the headache.",
-    href: "https://ankra.io",
+    href: "https://ankra.ai",
   },
   {
     icon: Server,
@@ -728,7 +728,7 @@ export default function SiemFeaturePage() {
                     rel="noopener noreferrer"
                     className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-samma-navy hover:underline"
                   >
-                    ankra.io
+                    ankra.ai
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
