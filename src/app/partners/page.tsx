@@ -350,7 +350,7 @@ export default function PartnersPage() {
           </div>
           <p className="text-center text-sm text-gray-600 mt-8">
             Kubernetes hosting partner:{" "}
-            <a href="https://ankra.io" target="_blank" rel="noopener noreferrer" className="text-samma-navy underline">
+            <a href="https://ankra.ai" target="_blank" rel="noopener noreferrer" className="text-samma-navy underline">
               Ankra
             </a>
           </p>

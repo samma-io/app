@@ -3,8 +3,8 @@
 //
 // A SIEM that runs the reporter posts to /api/v1/siem/report with its key; the
 // latest report is stored on the SiemInstance and shown as is. A SIEM that has
-// never reported has no numbers. Ankra deploys are still mocked: "Deploying"
-// for a few minutes after createdAt, then waiting for the first report.
+// never reported has no numbers. Ankra deploys are not wired to Ankra yet, see
+// ankraDeployMode().
 
 import type { SiemHosting, SiemInstance } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -42,6 +42,18 @@ export const SIEM_PROVIDERS = [
 
 export function getSiemProvider(id: string | null | undefined) {
   return SIEM_PROVIDERS.find((p) => p.id === id);
+}
+
+// "Deploy with Ankra" does not call Ankra yet (beads samma-4eq): nothing is
+// provisioned. So the two Ankra options are offered only when
+// SIEM_ANKRA_DEPLOY=mock, for demos, where the SIEM is registered and shows as
+// Deploying for MOCK_DEPLOY_MS. Unset or any other value: the options show as
+// coming soon and createSiemInstance refuses them, so no customer waits on a
+// deploy that never happens.
+export type AnkraDeployMode = "off" | "mock";
+
+export function ankraDeployMode(): AnkraDeployMode {
+  return process.env.SIEM_ANKRA_DEPLOY === "mock" ? "mock" : "off";
 }
 
 // How long a mocked Ankra deploy shows as deploying.
