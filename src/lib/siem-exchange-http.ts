@@ -3,7 +3,7 @@ import { authenticateSiemKey, type SiemAuth } from "@/lib/siem-auth";
 import { hasActiveSubscription } from "@/lib/siem-exchange";
 import { siemExchange } from "@/lib/metrics/instrument";
 
-export type Endpoint = "releases" | "feed" | "bundle" | "blocklist" | "indicators";
+export type Endpoint = "releases" | "feed" | "bundle" | "blocklist" | "indicators" | "policy";
 
 export function fail(endpoint: Endpoint, result: string, status: number, error: string, headers?: HeadersInit) {
   siemExchange.inc({ endpoint, result });
