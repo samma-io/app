@@ -98,6 +98,8 @@ model Organisation {
 
   siemInstances    SiemInstance[]
   siemSubscription SiemSubscription?
+  siemAllow        SiemOrgAllow[]
+  siemPolicy       SiemOrgPolicy?
 }
 
 enum OrgRole {
@@ -413,4 +415,40 @@ model SiemBlocklistSnapshot {
   sha256    String // hex SHA-256 of `body`
   signature String // base64 Ed25519 signature over `body`
   createdAt DateTime @default(now())
+}
+
+// ─── SIEM response (allow/exclude list and policy, set in the dashboard) ──────
+
+// An address or CIDR the org never contributes as an attacker: indicators from
+// this org's SIEMs inside it are dropped on ingest (so they never reach the
+// community blocklist), and the SIEM can read the list from
+// GET /api/v1/siem/policy to never block it locally. `value` is normalised
+// (lower-case, CIDR network address). Public ranges only, see
+// src/lib/siem-allow.ts. OWNER-only to change.
+model SiemOrgAllow {
+  id             String   @id @default(cuid())
+  organisationId String
+  value          String // "203.0.113.7" or "203.0.113.0/24"
+  reason         String   @default("")
+  createdAt      DateTime @default(now())
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, value])
+  @@index([organisationId])
+}
+
+enum SiemResponseMode {
+  ALERT_ONLY // community blocks only raise an alert (default)
+  ENFORCE // community blocks are enforced at the edge
+}
+
+// The org's response policy, read by its SIEMs from /api/v1/siem/policy. No
+// row means ALERT_ONLY.
+model SiemOrgPolicy {
+  organisationId String           @id
+  mode           SiemResponseMode @default(ALERT_ONLY)
+  updatedAt      DateTime         @updatedAt
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
 }

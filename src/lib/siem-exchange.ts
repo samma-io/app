@@ -1,7 +1,7 @@
 import { isIP } from "net";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isPrivateIp } from "@/lib/network";
+import { publicIp } from "@/lib/network";
 import { blocklistSigningKey, sha256Hex, signEd25519 } from "@/lib/siem-exchange-keys";
 
 // The Samma rule exchange: signed rulesets and a community blocklist go down
@@ -48,25 +48,6 @@ export interface Indicator {
   count: number;
   firstSeen: Date;
   lastSeen: Date;
-}
-
-/**
- * A public unicast address, normalised, or null. Private, loopback,
- * link-local, CGNAT, multicast and reserved addresses are never accepted: they
- * say nothing about an attacker on the internet.
- */
-export function publicIp(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 45) return null;
-  const v = value.trim().toLowerCase();
-  const family = isIP(v);
-  if (!family || isPrivateIp(v)) return null;
-  if (family === 4) {
-    const first = Number(v.split(".")[0]);
-    if (first >= 224) return null; // multicast + reserved + broadcast
-  } else if (v.startsWith("ff") || v.startsWith("::ffff:") || v.startsWith("2001:db8")) {
-    return null;
-  }
-  return v;
 }
 
 function parseTime(value: unknown): Date | null {

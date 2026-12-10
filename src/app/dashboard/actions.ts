@@ -12,7 +12,8 @@ import { startExternalScans } from "@/lib/external-scans";
 import { encryptSecret, SecretBoxNotConfigured } from "@/lib/secret-box";
 import { getSiemProvider } from "@/lib/siem";
 import { targetsCreated } from "@/lib/metrics/instrument";
-import { Prisma, type ProfileType, type SiemHosting } from "@prisma/client";
+import { addAllow, removeAllow, setResponseMode } from "@/lib/siem-response";
+import { Prisma, type ProfileType, type SiemHosting, type SiemResponseMode } from "@prisma/client";
 
 // ─── Profiles ────────────────────────────────────────────────────────────────
 
@@ -485,6 +486,44 @@ export async function setSiemSharing(siemId: string, on: boolean): Promise<{ err
     ...(on ? [] : [prisma.siemIndicator.deleteMany({ where: { siemInstanceId: siem.id } })]),
   ]);
   revalidatePath(`/dashboard/siem/${siem.id}`);
+  return {};
+}
+
+/**
+ * Add an address or CIDR range to the org's allow/exclude list (OWNER only).
+ * Validation, the per-org limit and the org scoping live in src/lib/siem-response.ts.
+ */
+export async function addSiemAllow(value: string, reason: string): Promise<{ error?: string }> {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") return { error: "Only an owner can change the list." };
+
+  const res = await addAllow(org.id, value, reason);
+  if (!res.ok) return { error: res.error };
+  revalidatePath("/dashboard/siem/response");
+  return {};
+}
+
+export async function removeSiemAllow(entryId: string): Promise<{ error?: string }> {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") return { error: "Only an owner can change the list." };
+
+  // An entry of another org is indistinguishable from one that does not exist.
+  if (!(await removeAllow(org.id, entryId))) throw new Error("Entry not found");
+  revalidatePath("/dashboard/siem/response");
+  return {};
+}
+
+/** Enforce or alert only: how this org's SIEMs treat community blocks (OWNER only). */
+export async function setSiemResponseMode(mode: SiemResponseMode): Promise<{ error?: string }> {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") return { error: "Only an owner can change the policy." };
+  if (mode !== "ENFORCE" && mode !== "ALERT_ONLY") return { error: "Unknown mode." };
+
+  await setResponseMode(org.id, mode);
+  revalidatePath("/dashboard/siem/response");
   return {};
 }
 
