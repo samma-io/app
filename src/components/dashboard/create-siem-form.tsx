@@ -40,8 +40,17 @@ const OPTIONS: { id: Hosting; title: string; body: string; icon: typeof Cloud }[
 const input =
   "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-samma-navy";
 
-export function CreateSiemForm({ providers }: { providers: ProviderOption[] }) {
-  const [hosting, setHosting] = useState<Hosting>("ANKRA_SAMMA");
+// ankraEnabled: false until "Deploy with Ankra" really deploys (ankraDeployMode()
+// in src/lib/siem.ts). The Ankra options then show as coming soon and cannot be
+// picked; the server refuses them too.
+export function CreateSiemForm({
+  providers,
+  ankraEnabled,
+}: {
+  providers: ProviderOption[];
+  ankraEnabled: boolean;
+}) {
+  const [hosting, setHosting] = useState<Hosting>(ankraEnabled ? "ANKRA_SAMMA" : "CONNECTED");
   const [name, setName] = useState("");
   const [providerId, setProviderId] = useState(providers[0]?.id ?? "");
   const [region, setRegion] = useState(providers[0]?.regions[0] ?? "");
@@ -87,21 +96,36 @@ export function CreateSiemForm({ providers }: { providers: ProviderOption[] }) {
   return (
     <form onSubmit={submit} className="space-y-6">
       <div className="grid gap-4 md:grid-cols-3">
-        {OPTIONS.map(({ id, title, body, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setHosting(id)}
-            className={cn(
-              "rounded-lg border-2 bg-white p-5 text-left transition",
-              hosting === id ? "border-samma-navy shadow" : "border-gray-200 hover:border-gray-300"
-            )}
-          >
-            <Icon className="h-6 w-6 text-samma-navy" />
-            <p className="mt-3 font-semibold text-gray-900">{title}</p>
-            <p className="mt-1 text-sm text-gray-500">{body}</p>
-          </button>
-        ))}
+        {OPTIONS.map(({ id, title, body, icon: Icon }) => {
+          const comingSoon = id !== "CONNECTED" && !ankraEnabled;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setHosting(id)}
+              disabled={comingSoon}
+              className={cn(
+                "rounded-lg border-2 bg-white p-5 text-left transition",
+                comingSoon
+                  ? "cursor-not-allowed border-gray-200 opacity-60"
+                  : hosting === id
+                    ? "border-samma-navy shadow"
+                    : "border-gray-200 hover:border-gray-300"
+              )}
+            >
+              <Icon className="h-6 w-6 text-samma-navy" />
+              <p className="mt-3 font-semibold text-gray-900">
+                {title}
+                {comingSoon && (
+                  <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                    Coming soon
+                  </span>
+                )}
+              </p>
+              <p className="mt-1 text-sm text-gray-500">{body}</p>
+            </button>
+          );
+        })}
       </div>
 
       <div className="grid max-w-xl gap-4">

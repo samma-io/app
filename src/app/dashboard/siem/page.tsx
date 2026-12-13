@@ -7,7 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { SiemAlertsChart } from "@/components/dashboard/siem-alerts-chart";
 import { AlertTiles, RulesetBadge, SiemStatusBadge } from "@/components/dashboard/siem-ui";
 import { getActiveOrg } from "@/lib/org";
-import { getSiemOverview, getSiemProvider, HOSTING_LABEL } from "@/lib/siem";
+import { ankraDeployMode, getSiemOverview, getSiemProvider, HOSTING_LABEL } from "@/lib/siem";
 import { GITHUB_ORG_URL } from "@/lib/constants";
 import { formatDate, formatDay } from "@/lib/utils";
 
@@ -79,7 +79,7 @@ export default async function SiemPage() {
             <div className="px-6 py-10 text-center text-sm text-gray-400">
               No SIEMs yet.{" "}
               <Link href="/dashboard/siem/new" className="text-samma-navy hover:underline">
-                Deploy one with Ankra or connect one you run
+                {ankraDeployMode() === "off" ? "Connect one you run" : "Deploy one with Ankra or connect one you run"}
               </Link>
               .
             </div>

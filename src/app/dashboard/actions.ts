@@ -10,7 +10,7 @@ import { checkReachability } from "@/lib/reachability";
 import { getExternalScanner } from "@/lib/external-scanners";
 import { startExternalScans } from "@/lib/external-scans";
 import { encryptSecret, SecretBoxNotConfigured } from "@/lib/secret-box";
-import { getSiemProvider } from "@/lib/siem";
+import { ankraDeployMode, getSiemProvider } from "@/lib/siem";
 import { targetsCreated } from "@/lib/metrics/instrument";
 import { Prisma, type ProfileType, type SiemHosting } from "@prisma/client";
 
@@ -390,9 +390,9 @@ function newSiemKey() {
 }
 
 /**
- * Create a SIEM: a mocked Ankra deploy, or a connection to a SIEM the org
- * already runs. Either way the SIEM key is returned once and only its hash is
- * stored.
+ * Create a SIEM: a connection to a SIEM the org already runs, or, only when
+ * SIEM_ANKRA_DEPLOY=mock, a mocked Ankra deploy (see ankraDeployMode()).
+ * Either way the SIEM key is returned once and only its hash is stored.
  */
 export async function createSiemInstance(input: {
   name: string;
@@ -409,6 +409,9 @@ export async function createSiemInstance(input: {
   }
   const hosting = SIEM_HOSTINGS.find((h) => h === input.hosting);
   if (!hosting) return { error: "Unknown hosting option" };
+  if (hosting !== "CONNECTED" && ankraDeployMode() === "off") {
+    return { error: "Deploying a SIEM with Ankra is not available yet. Connect a SIEM you run instead." };
+  }
 
   let provider: string | null = null;
   let region: string | null = null;
