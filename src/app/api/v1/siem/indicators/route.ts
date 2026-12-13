@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authenticateSiemKey } from "@/lib/siem-auth";
 import { MAX_INDICATOR_BYTES, parseIndicators, storeIndicators } from "@/lib/siem-exchange";
+import { orgAllowMatcher } from "@/lib/siem-response";
 import { fail } from "@/lib/siem-exchange-http";
 import { siemExchange, withMetrics } from "@/lib/metrics/instrument";
 
@@ -14,7 +15,7 @@ const MIN_INTERVAL_MS = 20 * 1000;
  *   {"indicators": [{"ip", "rule_id", "category", "count", "first_seen", "last_seen"}]}
  * `count` is the number of new alerts since the previous post; counts add up.
  * Only public addresses seen in the last 7 days are kept; others are skipped
- * and counted in the answer. Nothing about the attacked host is accepted.
+ * and counted in the answer, as are addresses on the org's allow/exclude list. Nothing about the attacked host is accepted.
  * A SIEM that has not opted in gets 403.
  */
 async function handlePost(req: NextRequest) {
@@ -45,11 +46,15 @@ async function handlePost(req: NextRequest) {
   const parsed = parseIndicators(json);
   if (!parsed.ok) return fail("indicators", "invalid", 400, `Invalid indicators: ${parsed.error}`);
 
-  await storeIndicators(siem.id, siem.organisationId, parsed.indicators);
+  // Addresses on the org's allow/exclude list are never shared.
+  const excluded = await orgAllowMatcher(siem.organisationId);
+  const kept = parsed.indicators.filter((i) => !excluded(i.ip));
+
+  await storeIndicators(siem.id, siem.organisationId, kept);
   await prisma.siemInstance.update({ where: { id: siem.id }, data: { lastIndicatorsAt: new Date() } });
 
   siemExchange.inc({ endpoint: "indicators", result: "ok" });
-  return NextResponse.json({ accepted: parsed.indicators.length, skipped: parsed.skipped });
+  return NextResponse.json({ accepted: kept.length, skipped: parsed.skipped + (parsed.indicators.length - kept.length) });
 }
 
 export const POST = withMetrics("/api/v1/siem/indicators", handlePost);

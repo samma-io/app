@@ -34,10 +34,15 @@ export default async function SiemPage() {
             Your SIEMs, their alerts, and the detection rules they run.
           </p>
         </div>
-        <Link href="/dashboard/siem/new" className={buttonVariants({ variant: "primary", size: "sm" })}>
-          <PlusCircle className="mr-2 h-4 w-4" />
-          New SIEM
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link href="/dashboard/siem/response" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Active response
+          </Link>
+          <Link href="/dashboard/siem/new" className={buttonVariants({ variant: "primary", size: "sm" })}>
+            <PlusCircle className="mr-2 h-4 w-4" />
+            New SIEM
+          </Link>
+        </div>
       </div>
 
       {/* Alerts */}

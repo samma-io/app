@@ -81,3 +81,22 @@ export async function isLocalTarget(value: string, type: "ip" | "dns"): Promise<
   if (ips.length === 0) return true;
   return ips.some(isPrivateIp);
 }
+
+/**
+ * A public unicast address, normalised, or null. Private, loopback,
+ * link-local, CGNAT, multicast and reserved addresses are never accepted: they
+ * say nothing about an attacker on the internet.
+ */
+export function publicIp(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 45) return null;
+  const v = value.trim().toLowerCase();
+  const family = isIP(v);
+  if (!family || isPrivateIp(v)) return null;
+  if (family === 4) {
+    const first = Number(v.split(".")[0]);
+    if (first >= 224) return null; // multicast + reserved + broadcast
+  } else if (v.startsWith("ff") || v.startsWith("::ffff:") || v.startsWith("2001:db8")) {
+    return null;
+  }
+  return v;
+}

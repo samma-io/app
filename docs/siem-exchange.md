@@ -134,3 +134,23 @@ least `SIEM_BLOCKLIST_MIN_ORGS` (default 3) **different organisations**
 reported it, unless it is in `SiemCommunityAllow` (set by hand) or in
 `SIEM_BLOCKLIST_EXCLUDE`. Rows older than 7 days are deleted. Each app process
 re-checks at most every 5 minutes, on feed and blocklist requests.
+
+## Policy and org allow list (siem-reporter, read)
+
+An organisation OWNER sets the response policy and the allow/exclude list on
+`/dashboard/siem/response`. The SIEM reads both with its own key (no rules
+subscription needed, it is the org's own configuration):
+
+```
+GET /api/v1/siem/policy
+Authorization: Bearer samma_siem_…
+→ 200 {"mode": "alert_only", "allow": [{"value": "203.0.113.0/24", "reason": "monitoring"}]}
+```
+
+- `mode`: `alert_only` (default) or `enforce`. It is the org's choice whether
+  community blocks are enforced; the SIEM's own local policy still has the last word.
+- `allow`: addresses and CIDR ranges to never block locally. The app also
+  drops them from `POST /api/v1/siem/indicators` (counted in `skipped`) and
+  deletes matching indicators the org already shared, so they never reach the
+  community blocklist. Only public addresses; no range wider than /16 (IPv4) or /48 (IPv6).
+- Poll it with the feed (every 5 minutes). The answer is not cacheable.
