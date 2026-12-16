@@ -9,9 +9,10 @@ interface Props {
   targetId: string;
   profileId: string;
   scannerStatus: ScannerStatus;
+  verified: boolean;
 }
 
-export function TargetScannerButtons({ targetId, profileId, scannerStatus }: Props) {
+export function TargetScannerButtons({ targetId, profileId, scannerStatus, verified }: Props) {
   const [deployPending, startDeploy] = useTransition();
   const [undeployPending, startUndeploy] = useTransition();
 
@@ -20,8 +21,8 @@ export function TargetScannerButtons({ targetId, profileId, scannerStatus }: Pro
   return (
     <div className="flex items-center gap-1">
       <button
-        title={isLocal ? "Local targets cannot be deployed" : "Deploy scanners"}
-        disabled={isLocal || scannerStatus === "DEPLOYED" || deployPending || undeployPending}
+        title={isLocal ? "Local targets cannot be deployed" : !verified ? "Verify ownership first" : "Deploy scanners"}
+        disabled={isLocal || !verified || scannerStatus === "DEPLOYED" || deployPending || undeployPending}
         onClick={() => startDeploy(() => deployTarget(targetId, profileId))}
         className="p-1 rounded text-gray-400 hover:text-green-600 hover:bg-green-50 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
       >

@@ -24,8 +24,8 @@ function errorMessage(err: unknown): string {
 /**
  * Starts a scan of the target on every external scanner enabled on its profile
  * (or just `onlyConnectionId`). The target is loaded by id and its org is taken
- * from its profile, so callers must have checked ownership already. LOCAL
- * targets are never scanned. Returns the number of runs started.
+ * from its profile, so callers must have checked access already. LOCAL and
+ * unverified targets (src/lib/ownership.ts) are never scanned. Returns the number of runs started.
  */
 export async function startExternalScans(
   targetId: string,
@@ -47,7 +47,7 @@ export async function startExternalScans(
     },
   });
   // Locked orgs (deleted in Clerk) start nothing.
-  if (!target || target.scannerStatus === "LOCAL" || target.profile.organisation.deletedAt) return 0;
+  if (!target || !target.verifiedAt || target.scannerStatus === "LOCAL" || target.profile.organisation.deletedAt) return 0;
 
   const organisationId = target.profile.organisationId;
   let started = 0;
