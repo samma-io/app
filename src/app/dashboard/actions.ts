@@ -8,6 +8,8 @@ import { registerTargetWithOperator, removeTargetFromOperator } from "@/lib/oper
 import { isLocalTarget } from "@/lib/network";
 import { checkReachability } from "@/lib/reachability";
 import { isPlatformOrg, verifyDnsTarget } from "@/lib/ownership";
+import { pullEnabled, queueRescan } from "@/lib/scan-jobs";
+import { SCANNER_KEY_PREFIX } from "@/lib/scanner-auth";
 import { getExternalScanner } from "@/lib/external-scanners";
 import { startExternalScans } from "@/lib/external-scans";
 import { encryptSecret, SecretBoxNotConfigured } from "@/lib/secret-box";
@@ -271,6 +273,67 @@ async function startVerifiedTarget(
   }
   await startExternalScans(target.id, "new-target")
     .catch((err) => console.error("[external-scans] start failed:", err instanceof Error ? err.message : err));
+}
+
+// ─── Scanner clusters ────────────────────────────────────────────────────────
+
+// A key for a scanner cluster. OWNERs only. A Samma-wide key (all
+// organisations' targets) can only be made in the platform organisation.
+export async function createScannerKey(name: string, shared: boolean): Promise<{ error?: string; key?: string }> {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") return { error: "Only an owner can create scanner keys." };
+  if (shared && !isPlatformOrg(org.id)) return { error: "Only Samma can create a shared key." };
+
+  const label = name.trim().slice(0, 64);
+  if (!label) return { error: "Name is required" };
+
+  const raw = `${SCANNER_KEY_PREFIX}${generateToken().raw}`;
+  await prisma.scannerKey.create({
+    data: {
+      organisationId: shared ? null : org.id,
+      name: label,
+      keyHash: hashToken(raw),
+      keyLast4: raw.slice(-4),
+    },
+  });
+  revalidatePath("/dashboard/scanners");
+  return { key: raw };
+}
+
+export async function revokeScannerKey(keyId: string) {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") throw new Error("Only an owner can revoke scanner keys");
+
+  const revoked = await prisma.scannerKey.updateMany({
+    where: {
+      id: keyId,
+      revokedAt: null,
+      OR: [{ organisationId: org.id }, ...(isPlatformOrg(org.id) ? [{ organisationId: null }] : [])],
+    },
+    data: { revokedAt: new Date() },
+  });
+  if (revoked.count === 0) throw new Error("Key not found");
+  revalidatePath("/dashboard/scanners");
+}
+
+// Scan a target again with a scanner cluster.
+export async function rescanTarget(targetId: string) {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+
+  const target = await prisma.target.findFirst({
+    where: { id: targetId, profile: { organisationId: org.id } },
+  });
+  if (!target) throw new Error("Target not found");
+  if (!pullEnabled() || !target.verifiedAt || target.scannerStatus === "LOCAL") {
+    throw new Error("This target cannot be scanned");
+  }
+  await queueRescan(target.id);
+
+  revalidatePath(`/dashboard/profiles/${target.profileId}`);
+  revalidatePath(`/dashboard/profiles/${target.profileId}/targets/${target.id}`);
 }
 
 // ─── API Tokens ───────────────────────────────────────────────────────────────
