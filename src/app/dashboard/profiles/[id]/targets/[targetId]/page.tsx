@@ -18,6 +18,8 @@ import { latestRuns } from "@/lib/scan-results";
 import { externalResultsForTargets } from "@/lib/external-results";
 import { emptyCounts } from "@/lib/vulnerability-summary";
 import { SeverityChips } from "@/components/dashboard/severity-tiles";
+import { OwnershipCard } from "@/components/dashboard/ownership-card";
+import { verificationValue } from "@/lib/ownership";
 
 interface Props {
   params: Promise<{ id: string; targetId: string }>;
@@ -172,7 +174,9 @@ export default async function TargetDetailPage({ params }: Props) {
             <div>
               <dt className="text-gray-400 mb-0.5">Scanner status</dt>
               <dd>
-                <Badge className={scannerBadgeClass}>{scannerLabel(target.scannerStatus)}</Badge>
+                <Badge className={scannerBadgeClass}>
+                  {!target.verifiedAt && target.scannerStatus !== "LOCAL" ? "Unverified" : scannerLabel(target.scannerStatus)}
+                </Badge>
               </dd>
             </div>
             <div>
@@ -203,6 +207,15 @@ export default async function TargetDetailPage({ params }: Props) {
         </CardContent>
       </Card>
 
+      {!target.verifiedAt && target.scannerStatus !== "LOCAL" && (
+        <OwnershipCard
+          targetId={target.id}
+          host={target.value}
+          type={target.type}
+          value={target.type === "dns" ? await verificationValue(org.id) : null}
+        />
+      )}
+
       {/* External scans */}
       <Card>
         <CardHeader>
@@ -211,7 +224,7 @@ export default async function TargetDetailPage({ params }: Props) {
         <CardContent className="p-0">
           <ExternalScanResults
             targetId={target.id}
-            canScan={target.scannerStatus !== "LOCAL"}
+            canScan={target.scannerStatus !== "LOCAL" && !!target.verifiedAt}
             scanners={enabledScanners.map((e) => ({ connectionId: e.connection.id, name: e.connection.name }))}
             runs={externalRuns.map((r) => ({
               id: r.id,

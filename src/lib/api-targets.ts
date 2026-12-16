@@ -9,6 +9,7 @@ export const targetSelect = {
   port: true,
   scannerStatus: true,
   reachabilityStatus: true,
+  verifiedAt: true,
   createdAt: true,
   profile: { select: { id: true, name: true, type: true } },
   cluster: { select: { id: true, name: true } },

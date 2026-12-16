@@ -85,6 +85,9 @@ model Organisation {
   billingCity       String?
   billingCountry    String? // ISO 3166-1 alpha-2
   billingVatId      String?
+  // Value of the org's DNS ownership TXT record (src/lib/ownership.ts). Made on
+  // first use. Not a secret: it is published in DNS.
+  verificationSecret String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -174,6 +177,9 @@ model Target {
   port               Int? // optional port override
   scannerStatus      ScannerStatus      @default(READY_TO_DEPLOY)
   reachabilityStatus ReachabilityStatus @default(UP)
+  // When the org proved it owns the target (DNS TXT record, or platform
+  // approval for an IP). Null: the target is not scanned.
+  verifiedAt         DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 

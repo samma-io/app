@@ -5,6 +5,7 @@ import { registerTargetWithOperator, removeTargetFromOperator } from "@/lib/oper
 import { isLocalTarget } from "@/lib/network";
 import { checkReachability } from "@/lib/reachability";
 import { targetSelect } from "@/lib/api-targets";
+import { CHALLENGE_LABEL, verificationValue, verifyDnsTarget } from "@/lib/ownership";
 import { startExternalScans } from "@/lib/external-scans";
 import { targetsCreated, withMetrics } from "@/lib/metrics/instrument";
 
@@ -17,6 +18,16 @@ async function resolveProfile(orgId: string, profileId: unknown) {
   return prisma.profile.findFirst({
     where: { organisationId: orgId, isDefault: true },
   });
+}
+
+/** What to publish to get an unverified target scanned. */
+async function ownershipHint(organisationId: string, target: { value: string; type: "ip" | "dns" }) {
+  if (target.type === "ip") return { approval: "An IP target is approved by Samma." };
+  return {
+    record: `${CHALLENGE_LABEL}.${target.value}`,
+    type: "TXT",
+    value: await verificationValue(organisationId),
+  };
 }
 
 /**
@@ -149,6 +160,15 @@ async function handlePost(req: NextRequest) {
     return NextResponse.json({ ...target, scannerStatus: "LOCAL" }, { status: 201 });
   }
 
+  // Nothing is scanned before ownership is proven (src/lib/ownership.ts).
+  const verifiedAt = await verifyDnsTarget(apiToken.organisationId, target);
+  if (!verifiedAt) {
+    return NextResponse.json(
+      { ...target, ownership: await ownershipHint(apiToken.organisationId, target) },
+      { status: 201 }
+    );
+  }
+
   const deployed = await registerTargetWithOperator(target.value, target.id, profile.type, profile.id)
     .catch((err) => { console.error("[operator] registration failed:", err); return false; });
 
@@ -160,7 +180,7 @@ async function handlePost(req: NextRequest) {
     .catch((err) => console.error("[external-scans] start failed:", err instanceof Error ? err.message : err));
 
   return NextResponse.json(
-    { ...target, scannerStatus: deployed ? "DEPLOYED" : "READY_TO_DEPLOY" },
+    { ...target, verifiedAt, scannerStatus: deployed ? "DEPLOYED" : "READY_TO_DEPLOY" },
     { status: 201 }
   );
 }
@@ -214,6 +234,20 @@ async function handlePut(req: NextRequest) {
   });
 
   if (existing) {
+    // A repeated PUT looks for the ownership record again.
+    if (!existing.verifiedAt && existing.scannerStatus !== "LOCAL") {
+      existing.verifiedAt = await verifyDnsTarget(apiToken.organisationId, existing);
+      if (existing.verifiedAt) {
+        const deployed = await registerTargetWithOperator(existing.value, existing.id, profile.type, profile.id)
+          .catch((err) => { console.error("[operator] registration failed:", err); return false; });
+        if (deployed) {
+          await prisma.target.update({ where: { id: existing.id }, data: { scannerStatus: "DEPLOYED" } });
+          existing.scannerStatus = "DEPLOYED";
+        }
+        await startExternalScans(existing.id, "new-target")
+          .catch((err) => console.error("[external-scans] start failed:", err instanceof Error ? err.message : err));
+      }
+    }
     // The first cluster to add a target keeps it; an unlabelled one is claimed.
     const clusterId = await auth.clusterId;
     if (clusterId && !existing.clusterId) {
@@ -245,6 +279,14 @@ async function handlePut(req: NextRequest) {
     return NextResponse.json({ ...target, scannerStatus: "LOCAL" }, { status: 200 });
   }
 
+  const verifiedAt = await verifyDnsTarget(apiToken.organisationId, target);
+  if (!verifiedAt) {
+    return NextResponse.json(
+      { ...target, ownership: await ownershipHint(apiToken.organisationId, target) },
+      { status: 200 }
+    );
+  }
+
   const deployed = await registerTargetWithOperator(target.value, target.id, profile.type, profile.id)
     .catch((err) => { console.error("[operator] registration failed:", err); return false; });
 
@@ -256,7 +298,7 @@ async function handlePut(req: NextRequest) {
     .catch((err) => console.error("[external-scans] start failed:", err instanceof Error ? err.message : err));
 
   return NextResponse.json(
-    { ...target, scannerStatus: deployed ? "DEPLOYED" : "READY_TO_DEPLOY" },
+    { ...target, verifiedAt, scannerStatus: deployed ? "DEPLOYED" : "READY_TO_DEPLOY" },
     { status: 200 }
   );
 }

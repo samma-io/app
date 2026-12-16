@@ -7,6 +7,7 @@ import { generateToken, hashToken } from "@/lib/token";
 import { registerTargetWithOperator, removeTargetFromOperator } from "@/lib/operator";
 import { isLocalTarget } from "@/lib/network";
 import { checkReachability } from "@/lib/reachability";
+import { isPlatformOrg, verifyDnsTarget } from "@/lib/ownership";
 import { getExternalScanner } from "@/lib/external-scanners";
 import { startExternalScans } from "@/lib/external-scans";
 import { encryptSecret, SecretBoxNotConfigured } from "@/lib/secret-box";
@@ -103,6 +104,14 @@ export async function addTarget(
     return updated;
   }
 
+  // Nothing is scanned before ownership is proven. The org's record on a parent
+  // domain may already cover a new target.
+  if (!(await verifyDnsTarget(org.id, target))) {
+    revalidatePath(`/dashboard/profiles/${profileId}`);
+    revalidatePath("/dashboard");
+    return target;
+  }
+
   const deployed = await registerTargetWithOperator(target.value, target.id, profile.type, profile.id)
     .catch((err) => { console.error("[operator] registration failed:", err); return false; });
 
@@ -166,6 +175,8 @@ export async function deployTarget(targetId: string, profileId: string) {
     throw new Error("Local targets cannot be deployed");
   }
 
+  if (!target.verifiedAt) throw new Error("Verify ownership of the target first");
+
   const deployed = await registerTargetWithOperator(
     target.value, target.id, target.profile.type, target.profile.id
   ).catch((err) => { console.error("[operator] deploy failed:", err); return false; });
@@ -202,6 +213,64 @@ export async function undeployTarget(targetId: string, profileId: string) {
 
   revalidatePath(`/dashboard/profiles/${profileId}`);
   revalidatePath("/dashboard");
+}
+
+// ─── Ownership ───────────────────────────────────────────────────────────────
+
+// Look for the ownership record now and, when it is there, start scanning.
+export async function checkTargetOwnership(targetId: string): Promise<{ error?: string }> {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+
+  const target = await prisma.target.findFirst({
+    where: { id: targetId, profile: { organisationId: org.id } },
+    include: { profile: true },
+  });
+  if (!target) throw new Error("Target not found");
+  if (target.verifiedAt) return {};
+
+  if (!(await verifyDnsTarget(org.id, target))) {
+    return { error: "The TXT record was not found yet. DNS changes can take a few minutes." };
+  }
+  await startVerifiedTarget(target, target.profile);
+
+  revalidatePath(`/dashboard/profiles/${target.profileId}`);
+  revalidatePath(`/dashboard/profiles/${target.profileId}/targets/${target.id}`);
+  return {};
+}
+
+// Approve an IP target of any organisation: it cannot publish a DNS record.
+// Only OWNERs of the platform organisation.
+export async function approveIpTarget(targetId: string) {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if (!isPlatformOrg(org.id) || (await getActiveOrgRole()) !== "OWNER") throw new Error("Not found");
+
+  const target = await prisma.target.findFirst({
+    where: { id: targetId, type: "ip", verifiedAt: null },
+    include: { profile: true },
+  });
+  if (!target) throw new Error("Target not found");
+
+  await prisma.target.update({ where: { id: target.id }, data: { verifiedAt: new Date() } });
+  await startVerifiedTarget(target, target.profile);
+
+  revalidatePath("/dashboard/approvals");
+}
+
+// Start the scans a newly verified target was waiting for.
+async function startVerifiedTarget(
+  target: { id: string; value: string; scannerStatus: string },
+  profile: { id: string; type: ProfileType }
+) {
+  if (target.scannerStatus === "LOCAL") return;
+  const deployed = await registerTargetWithOperator(target.value, target.id, profile.type, profile.id)
+    .catch((err) => { console.error("[operator] registration failed:", err); return false; });
+  if (deployed) {
+    await prisma.target.update({ where: { id: target.id }, data: { scannerStatus: "DEPLOYED" } });
+  }
+  await startExternalScans(target.id, "new-target")
+    .catch((err) => console.error("[external-scans] start failed:", err instanceof Error ? err.message : err));
 }
 
 // ─── API Tokens ───────────────────────────────────────────────────────────────

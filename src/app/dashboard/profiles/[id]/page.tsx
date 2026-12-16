@@ -146,7 +146,7 @@ export default async function ProfileDetailPage({ params }: Props) {
                         }
                         title={target.scannerStatus === "LOCAL" ? LOCAL_TARGET_HINT : undefined}
                       >
-                        {scannerLabel(target.scannerStatus)}
+                        {!target.verifiedAt && target.scannerStatus !== "LOCAL" ? "Unverified" : scannerLabel(target.scannerStatus)}
                       </Badge>
                     </td>
                     <td className="px-6 py-3">
@@ -168,6 +168,7 @@ export default async function ProfileDetailPage({ params }: Props) {
                           targetId={target.id}
                           profileId={profile.id}
                           scannerStatus={target.scannerStatus}
+                          verified={!!target.verifiedAt}
                         />
                         <DeleteTargetButton
                           targetId={target.id}
