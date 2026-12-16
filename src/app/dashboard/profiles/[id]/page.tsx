@@ -11,6 +11,8 @@ import { getActiveOrg } from "@/lib/org";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/utils";
 import { LOCAL_TARGET_HINT, reachabilityLabel, scannerLabel } from "@/lib/target-labels";
+import { RescanTargetButton } from "@/components/dashboard/rescan-target-button";
+import { pullEnabled, pullStatusLabel } from "@/lib/scan-jobs";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -27,12 +29,16 @@ export default async function ProfileDetailPage({ params }: Props) {
     include: {
       targets: {
         orderBy: { createdAt: "desc" },
-        include: { cluster: { select: { name: true } } },
+        include: {
+          cluster: { select: { name: true } },
+          scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } },
+        },
       },
     },
   });
 
   if (!profile) notFound();
+  const pull = pullEnabled();
 
   const connections = await prisma.externalScannerConnection.findMany({
     where: { organisationId: org.id },
@@ -146,7 +152,13 @@ export default async function ProfileDetailPage({ params }: Props) {
                         }
                         title={target.scannerStatus === "LOCAL" ? LOCAL_TARGET_HINT : undefined}
                       >
-                        {!target.verifiedAt && target.scannerStatus !== "LOCAL" ? "Unverified" : scannerLabel(target.scannerStatus)}
+                        {target.scannerStatus === "LOCAL"
+                          ? scannerLabel(target.scannerStatus)
+                          : !target.verifiedAt
+                          ? "Unverified"
+                          : pull
+                          ? pullStatusLabel(target.scanJobs[0])
+                          : scannerLabel(target.scannerStatus)}
                       </Badge>
                     </td>
                     <td className="px-6 py-3">
@@ -164,12 +176,19 @@ export default async function ProfileDetailPage({ params }: Props) {
                     </td>
                     <td className="px-6 py-3 text-right opacity-0 group-hover:opacity-100 transition-opacity">
                       <div className="flex items-center justify-end gap-1">
+                        {pull ? (
+                          <RescanTargetButton
+                            targetId={target.id}
+                            disabled={!target.verifiedAt || target.scannerStatus === "LOCAL"}
+                          />
+                        ) : (
                         <TargetScannerButtons
                           targetId={target.id}
                           profileId={profile.id}
                           scannerStatus={target.scannerStatus}
                           verified={!!target.verifiedAt}
                         />
+                        )}
                         <DeleteTargetButton
                           targetId={target.id}
                           profileId={profile.id}

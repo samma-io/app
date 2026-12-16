@@ -98,6 +98,7 @@ model Organisation {
 
   externalScanners ExternalScannerConnection[]
   externalScanRuns ExternalScanRun[]
+  scannerKeys      ScannerKey[]
 
   siemInstances    SiemInstance[]
   siemSubscription SiemSubscription?
@@ -189,6 +190,7 @@ model Target {
   cluster Cluster? @relation(fields: [clusterId], references: [id], onDelete: SetNull)
 
   externalScanRuns ExternalScanRun[]
+  scanJobs         ScanJob[]
 
   @@index([profileId])
   @@index([clusterId])
@@ -230,6 +232,59 @@ model ApiToken {
 
   @@index([organisationId])
   @@index([tokenHash])
+}
+
+// ─── Scanner clusters ────────────────────────────────────────────────────────
+
+// A key for a scanner cluster that fetches its work from samma.io
+// (/api/v1/scanner/*). Without an organisation it is a Samma-wide key and sees
+// every organisation's targets. It is not an ApiToken, so it cannot call the
+// other /api/v1 routes. Only the SHA-256 hash is stored.
+model ScannerKey {
+  id             String    @id @default(cuid())
+  organisationId String?
+  name           String
+  keyHash        String    @unique // SHA-256(rawKey), hex-encoded
+  keyLast4       String
+  clusterName    String? // X-Samma-Cluster of the last call
+  lastSeenAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  jobs         ScanJob[]
+
+  @@index([organisationId])
+}
+
+enum ScanJobStatus {
+  QUEUED
+  CLAIMED
+  DONE
+  FAILED
+}
+
+// One scan of one target by a scanner cluster (src/lib/scan-jobs.ts). A target
+// has at most one QUEUED or CLAIMED job: a partial unique index made in the
+// migration, which Prisma cannot express here.
+model ScanJob {
+  id             String        @id @default(cuid())
+  targetId       String
+  status         ScanJobStatus @default(QUEUED)
+  trigger        String // "new" | "weekly" | "rescan"
+  scannerKeyId   String?
+  leaseExpiresAt DateTime?
+  claimedAt      DateTime?
+  finishedAt     DateTime?
+  attempts       Int           @default(0)
+  error          String?
+  createdAt      DateTime      @default(now())
+
+  target     Target      @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  scannerKey ScannerKey? @relation(fields: [scannerKeyId], references: [id], onDelete: SetNull)
+
+  @@index([targetId, createdAt])
+  @@index([status, createdAt])
 }
 
 // ─── External Scanners ────────────────────────────────────────────────────────

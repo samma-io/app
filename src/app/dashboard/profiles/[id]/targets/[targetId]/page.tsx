@@ -20,6 +20,8 @@ import { emptyCounts } from "@/lib/vulnerability-summary";
 import { SeverityChips } from "@/components/dashboard/severity-tiles";
 import { OwnershipCard } from "@/components/dashboard/ownership-card";
 import { verificationValue } from "@/lib/ownership";
+import { RescanTargetButton } from "@/components/dashboard/rescan-target-button";
+import { pullEnabled, pullStatusLabel } from "@/lib/scan-jobs";
 
 interface Props {
   params: Promise<{ id: string; targetId: string }>;
@@ -36,10 +38,11 @@ export default async function TargetDetailPage({ params }: Props) {
       id: targetId,
       profile: { id: profileId, organisationId: org.id },
     },
-    include: { profile: true },
+    include: { profile: true, scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } } },
   });
 
   if (!target) notFound();
+  const pull = pullEnabled();
 
   // ── External scanners ───────────────────────────────────────────────────────
   // Fetch results of runs still in progress before reading them.
@@ -175,8 +178,17 @@ export default async function TargetDetailPage({ params }: Props) {
               <dt className="text-gray-400 mb-0.5">Scanner status</dt>
               <dd>
                 <Badge className={scannerBadgeClass}>
-                  {!target.verifiedAt && target.scannerStatus !== "LOCAL" ? "Unverified" : scannerLabel(target.scannerStatus)}
+                  {target.scannerStatus === "LOCAL"
+                    ? scannerLabel(target.scannerStatus)
+                    : !target.verifiedAt
+                    ? "Unverified"
+                    : pull
+                    ? pullStatusLabel(target.scanJobs[0])
+                    : scannerLabel(target.scannerStatus)}
                 </Badge>
+                {pull && !!target.verifiedAt && target.scannerStatus !== "LOCAL" && (
+                  <RescanTargetButton targetId={target.id} disabled={false} />
+                )}
               </dd>
             </div>
             <div>

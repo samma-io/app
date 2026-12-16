@@ -43,10 +43,17 @@ export function challengeNames(host: string): string[] {
   return labels.slice(0, -1).map((_, i) => `${CHALLENGE_LABEL}.${labels.slice(i).join(".")}`);
 }
 
-/** Whether any of the host's record names publishes the expected value. */
+/**
+ * Whether any of the host's record names publishes the expected value. Throws
+ * when a lookup fails for another reason than "no such record", so a resolver
+ * problem is never read as a removed record.
+ */
 export async function hasOwnershipRecord(host: string, expected: string): Promise<boolean> {
   for (const name of challengeNames(host)) {
-    const records = await dns.resolveTxt(name).catch(() => [] as string[][]);
+    const records = await dns.resolveTxt(name).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOTFOUND" || err.code === "ENODATA") return [] as string[][];
+      throw err;
+    });
     // A TXT record longer than 255 bytes arrives in chunks.
     if (records.some((chunks) => chunks.join("").trim() === expected)) return true;
   }
@@ -64,7 +71,7 @@ export async function verifyDnsTarget(
   if (target.verifiedAt) return target.verifiedAt;
   if (target.type !== "dns") return null;
   const expected = await verificationValue(organisationId);
-  if (!(await hasOwnershipRecord(target.value, expected))) return null;
+  if (!(await hasOwnershipRecord(target.value, expected).catch(() => false))) return null;
   const verifiedAt = new Date();
   await prisma.target.update({ where: { id: target.id }, data: { verifiedAt } });
   return verifiedAt;

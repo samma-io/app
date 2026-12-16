@@ -6,7 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/stat-card";
 import { ConnectExternalScannerForm } from "@/components/dashboard/connect-external-scanner-form";
 import { RemoveExternalScannerButton } from "@/components/dashboard/remove-external-scanner-button";
-import { getActiveOrg } from "@/lib/org";
+import { ScannerClusters } from "@/components/dashboard/scanner-clusters";
+import { getActiveOrg, getActiveOrgRole } from "@/lib/org";
+import { isPlatformOrg } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/utils";
 import { GUIDE_LINKS } from "@/lib/constants";
@@ -52,6 +54,16 @@ export default async function ScannersPage() {
   ]);
 
   const { scanners, runs, internalUnavailable, totals30d } = dashboard;
+
+  // The org's own scanner keys; the platform org also sees the shared ones.
+  const platform = isPlatformOrg(org.id);
+  const [scannerKeys, role] = await Promise.all([
+    prisma.scannerKey.findMany({
+      where: { revokedAt: null, OR: [{ organisationId: org.id }, ...(platform ? [{ organisationId: null }] : [])] },
+      orderBy: { createdAt: "asc" },
+    }),
+    getActiveOrgRole(),
+  ]);
   const configured = isSecretBoxConfigured();
 
   return (
@@ -62,6 +74,19 @@ export default async function ScannersPage() {
           Internal and external scanners, when they ran, against which targets, and what they cost.
         </p>
       </div>
+
+      <ScannerClusters
+        canManage={role === "OWNER"}
+        canShare={platform}
+        keys={scannerKeys.map((k) => ({
+          id: k.id,
+          name: k.name,
+          last4: k.keyLast4,
+          shared: k.organisationId === null,
+          cluster: k.clusterName,
+          lastSeen: k.lastSeenAt ? formatDate(k.lastSeenAt.toISOString()) : null,
+        }))}
+      />
 
       {/* Connect external scanners */}
       <Card>
