@@ -51,6 +51,14 @@ jobs:
           exec: |
             helm template samma-app chart/ --set image.tag=${{ env.DEPLOY_SHA }} > deploy/app/deploy.yaml
             cat deploy/app/deploy.yaml
+            # The same release for the Ankra cluster, one manifest of the samma-app
+            # stack. Ankra applies no default namespace, so it is added here.
+            # Skipped until samma-io/deploy has the stack.
+            for dir in deploy/clusters/prod-stockholm*/stacks/samma-app/manifests; do
+              if [ -d "$dir" ]; then
+                helm template samma-app chart/ --set image.tag=${{ env.DEPLOY_SHA }} -s templates/service.yaml -s templates/deployment.yaml -s templates/ingress.yaml -s templates/podmonitor.yaml > /tmp/app.yaml && sed 's/^metadata:$/&\n  namespace: samma/' /tmp/app.yaml > "$dir/app.yaml" || exit 1
+              fi
+            done
 
       - name: GIT commit and push all changed files
         env:
