@@ -5,6 +5,15 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { checkTargetOwnership } from "@/app/dashboard/actions";
 
+/** The parent domain to suggest for the record, unless it is a public suffix such as co.uk. */
+function parentDomain(host: string): string | null {
+  const labels = host.replace(/\.$/, "").split(".");
+  if (labels.length < 3) return null;
+  const parent = labels.slice(1);
+  if (parent.length === 2 && parent[1].length === 2 && /^(co|com|org|net|ac|gov|edu)$/.test(parent[0])) return null;
+  return parent.join(".");
+}
+
 interface Props {
   targetId: string;
   host: string;
@@ -15,6 +24,7 @@ interface Props {
 export function OwnershipCard({ targetId, host, type, value }: Props) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const parent = parentDomain(host);
 
   return (
     <Card>
@@ -38,6 +48,14 @@ export function OwnershipCard({ targetId, host, type, value }: Props) {
               <dt className="text-gray-400">Value</dt>
               <dd className="break-all">{value}</dd>
             </dl>
+            {parent && (
+              <p className="rounded-md bg-amber-50 p-3 text-amber-900">
+                Does <span className="font-mono">{host}</span> resolve only through a wildcard record (
+                <span className="font-mono">*.{parent}</span>)? Then a record under it stops the wildcard from
+                covering it. Use the name <span className="break-all font-mono">_samma-challenge.{parent}</span>{" "}
+                instead, or give <span className="font-mono">{host}</span> its own A or AAAA record.
+              </p>
+            )}
             <Button
               disabled={pending}
               onClick={() =>

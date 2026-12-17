@@ -7,7 +7,7 @@ import { getActiveOrg } from "@/lib/org";
 import { prisma } from "@/lib/prisma";
 import { getScannerDb } from "@/lib/scanner-db";
 import { formatDate } from "@/lib/utils";
-import { LOCAL_TARGET_HINT, reachabilityLabel, scannerLabel } from "@/lib/target-labels";
+import { LOCAL_TARGET_HINT, reachabilityLabel, scanJobNote, scannerLabel } from "@/lib/target-labels";
 import {
   ScanResultsAccordion,
   type ScanResult,
@@ -38,11 +38,12 @@ export default async function TargetDetailPage({ params }: Props) {
       id: targetId,
       profile: { id: profileId, organisationId: org.id },
     },
-    include: { profile: true, scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } } },
+    include: { profile: true, scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, error: true } } },
   });
 
   if (!target) notFound();
   const pull = pullEnabled();
+  const jobNote = pull && target.scannerStatus !== "LOCAL" ? scanJobNote(target.scanJobs[0]) : null;
 
   // ── External scanners ───────────────────────────────────────────────────────
   // Fetch results of runs still in progress before reading them.
@@ -197,6 +198,12 @@ export default async function TargetDetailPage({ params }: Props) {
                 <Badge className={reachBadgeClass}>{reachabilityLabel(target.reachabilityStatus)}</Badge>
               </dd>
             </div>
+            {jobNote && (
+              <div className="col-span-full">
+                <dt className="text-gray-400 mb-0.5">Last scan attempt</dt>
+                <dd className="text-gray-600">{jobNote}</dd>
+              </div>
+            )}
             {target.scannerStatus === "LOCAL" && (
               <div className="col-span-full">
                 <dt className="text-gray-400 mb-0.5">Why not scanned</dt>

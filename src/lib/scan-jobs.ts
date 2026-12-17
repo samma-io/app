@@ -1,6 +1,7 @@
 import type { Prisma, ScannerKey } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isLocalTarget } from "@/lib/network";
+import { isLocalTarget, isPrivateIp, lookupHost } from "@/lib/network";
+import { JOB_ERRORS } from "@/lib/target-labels";
 import { hasOwnershipRecord, verificationValue } from "@/lib/ownership";
 import { scansStarted } from "@/lib/metrics/instrument";
 
@@ -18,6 +19,11 @@ export const SCAN_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_ATTEMPTS = 3;
 export const MAX_CAPACITY = 5;
 const DUE_BATCH = 200;
+/** A name that could not be looked up is tried again this many times, */
+export const MAX_DEFERRALS = 12;
+/** waiting 5 minutes longer each time, at most an hour (about 5.5 hours in all). */
+const RETRY_STEP_MS = 5 * 60 * 1000;
+const MAX_RETRY_MS = 60 * 60 * 1000;
 
 /** Pull and push never both scan: with an operator configured, there are no jobs. */
 export function pullEnabled(): boolean {
@@ -83,21 +89,36 @@ async function queueDue(key: ScannerKey, now: Date) {
 /**
  * Ownership and the public-address rule are checked again when a job is handed
  * out: a removed record or a name that now points inside a network stops the
- * scan. "later" leaves the job queued (the lookup itself failed).
+ * scan. A retry reason means nothing could be decided yet: the name did not
+ * resolve (which can be a cached answer) or a lookup failed.
  */
 async function stillAllowed(target: {
   value: string;
   type: "ip" | "dns";
   profile: { organisationId: string };
-}): Promise<"yes" | "later" | "local" | "unverified"> {
-  if (await isLocalTarget(target.value, target.type)) return "local";
-  if (target.type === "ip") return "yes";
+}): Promise<"yes" | "local" | "unverified" | { retry: string }> {
+  if (target.type === "ip") return (await isLocalTarget(target.value, "ip")) ? "local" : "yes";
+  const { ips, failed } = await lookupHost(target.value);
+  if (ips.length === 0) return { retry: failed ? JOB_ERRORS.lookupFailed : JOB_ERRORS.unresolved };
+  if (ips.some(isPrivateIp)) return "local";
   try {
     const expected = await verificationValue(target.profile.organisationId);
     return (await hasOwnershipRecord(target.value, expected)) ? "yes" : "unverified";
   } catch {
-    return "later";
+    return { retry: JOB_ERRORS.lookupFailed };
   }
+}
+
+/** Puts a queued job aside for a while, or fails it after too many tries. */
+async function defer(job: { id: string; deferrals: number }, error: string, now: Date) {
+  const deferrals = job.deferrals + 1;
+  await prisma.scanJob.updateMany({
+    where: { id: job.id, status: "QUEUED", deferrals: job.deferrals },
+    data:
+      deferrals >= MAX_DEFERRALS
+        ? { status: "FAILED", finishedAt: now, retryAt: null, deferrals, error }
+        : { retryAt: new Date(now.getTime() + Math.min(deferrals * RETRY_STEP_MS, MAX_RETRY_MS)), deferrals, error },
+  });
 }
 
 export async function claimJobs(key: ScannerKey, capacity: number): Promise<ClaimedJob[]> {
@@ -107,7 +128,12 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
   await queueDue(key, now);
 
   const queued = await prisma.scanJob.findMany({
-    where: { status: "QUEUED", target: { ...visibleTargets(key), verifiedAt: { not: null }, scannerStatus: { not: "LOCAL" } } },
+    where: {
+      status: "QUEUED",
+      // Deferred jobs stay out of the way of the others until their time.
+      OR: [{ retryAt: null }, { retryAt: { lte: now } }],
+      target: { ...visibleTargets(key), verifiedAt: { not: null }, scannerStatus: { not: "LOCAL" } },
+    },
     include: { target: { include: { profile: { select: { organisationId: true, type: true } } } } },
     orderBy: { createdAt: "asc" },
     take: capacity * 4,
@@ -117,14 +143,17 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
   for (const job of queued) {
     if (claimed.length >= capacity) break;
     const allowed = await stillAllowed(job.target);
-    if (allowed === "later") continue;
+    if (typeof allowed === "object") {
+      await defer(job, allowed.retry, now);
+      continue;
+    }
     if (allowed !== "yes") {
       await prisma.scanJob.updateMany({
         where: { id: job.id, status: "QUEUED" },
         data: {
           status: "FAILED",
           finishedAt: now,
-          error: allowed === "local" ? "Resolves to a private address" : "Ownership record not found",
+          error: allowed === "local" ? JOB_ERRORS.privateAddress : JOB_ERRORS.noRecord,
         },
       });
       if (allowed === "unverified") {
@@ -141,6 +170,9 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
         claimedAt: now,
         leaseExpiresAt: new Date(now.getTime() + LEASE_MS),
         attempts: { increment: 1 },
+        retryAt: null,
+        deferrals: 0,
+        error: null,
       },
     });
     if (won.count !== 1) continue;
@@ -188,6 +220,11 @@ export async function completeJob(job: { id: string; attempts: number }, ok: boo
 
 /** Queue a scan now. The caller has checked that the target is the org's and verified. */
 export async function queueRescan(targetId: string) {
+  // A deferred job is already queued: asking again tries it at once.
+  await prisma.scanJob.updateMany({
+    where: { targetId, status: "QUEUED" },
+    data: { trigger: "rescan", retryAt: null, deferrals: 0, error: null },
+  });
   await prisma.scanJob.createMany({ data: [{ targetId, trigger: "rescan" }], skipDuplicates: true });
 }
 
