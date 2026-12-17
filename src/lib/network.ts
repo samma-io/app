@@ -66,6 +66,22 @@ export async function resolveHostIps(host: string): Promise<string[]> {
   return [...v4, ...v6];
 }
 
+/**
+ * Like resolveHostIps, but tells a name with no address apart from a resolver
+ * that failed: `failed` is true when nothing was found and at least one lookup
+ * ended in something else than "no such record".
+ */
+export async function lookupHost(host: string): Promise<{ ips: string[]; failed: boolean }> {
+  let failed = false;
+  const none = (err: NodeJS.ErrnoException) => {
+    if (err.code !== "ENOTFOUND" && err.code !== "ENODATA") failed = true;
+    return [] as string[];
+  };
+  const [v4, v6] = await Promise.all([dns.resolve4(host).catch(none), dns.resolve6(host).catch(none)]);
+  const ips = [...v4, ...v6];
+  return { ips, failed: failed && ips.length === 0 };
+}
+
 // Fail-closed SSRF guard:
 // - type "ip": the value must be a literal IPv4/IPv6 address (net.isIP);
 //   anything that is not a valid IP — and any private/internal IP — is blocked.

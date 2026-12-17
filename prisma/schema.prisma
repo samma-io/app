@@ -277,6 +277,9 @@ model ScanJob {
   claimedAt      DateTime?
   finishedAt     DateTime?
   attempts       Int           @default(0)
+  // A queued job whose name could not be looked up waits until retryAt.
+  retryAt        DateTime?
+  deferrals      Int           @default(0)
   error          String?
   createdAt      DateTime      @default(now())
 
