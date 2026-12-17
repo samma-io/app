@@ -15,6 +15,8 @@ import {
 import { ExternalScanResults } from "@/components/dashboard/external-scan-results";
 import { refreshExternalScans } from "@/lib/external-scans";
 import { latestRuns } from "@/lib/scan-results";
+import { scanChanges } from "@/lib/scan-changes";
+import { ScanChangesCard } from "@/components/dashboard/scan-changes-card";
 import { externalResultsForTargets } from "@/lib/external-results";
 import { emptyCounts } from "@/lib/vulnerability-summary";
 import { SeverityChips } from "@/components/dashboard/severity-tiles";
@@ -89,6 +91,15 @@ export default async function TargetDetailPage({ params }: Props) {
     }
   } catch {
     // Scanner DB unavailable — show empty state
+  }
+
+  // Changes since the accepted baseline; null when they cannot be read.
+  let changes: Awaited<ReturnType<typeof scanChanges>> | null = null;
+  try {
+    const db = getScannerDb();
+    if (db) changes = await scanChanges(prisma, db, [target.id]);
+  } catch (err) {
+    console.error("[target] reading scan changes failed:", err);
   }
 
   // Open findings (latest run per scanner), internal and external.
@@ -234,6 +245,8 @@ export default async function TargetDetailPage({ params }: Props) {
           value={target.type === "dns" ? await verificationValue(org.id) : null}
         />
       )}
+
+      {changes && changes.compared > 0 && <ScanChangesCard changes={changes.changes} />}
 
       {/* External scans */}
       <Card>

@@ -7,6 +7,9 @@ import { getActiveOrg } from "@/lib/org";
 import { formatDate } from "@/lib/utils";
 import { scannerDisplayName } from "@/lib/constants";
 import { getVulnerabilitySummary } from "@/lib/vulnerability-summary";
+import { prisma } from "@/lib/prisma";
+import { getScannerDb } from "@/lib/scanner-db";
+import { scanChanges } from "@/lib/scan-changes";
 
 // Counts and scanner status depend on the time of the request.
 export const dynamic = "force-dynamic";
@@ -28,6 +31,18 @@ export default async function DashboardPage() {
   const targetHref = (profileId: string, targetId: string) =>
     `/dashboard/profiles/${profileId}/targets/${targetId}`;
   const profileOf = new Map(byTarget.map((t) => [t.id, t.profileId]));
+
+  // Targets whose latest scan differs from the accepted baseline.
+  const changed = new Map<string, number>();
+  const scannerDb = getScannerDb();
+  if (scannerDb) {
+    try {
+      const { changes } = await scanChanges(prisma, scannerDb, byTarget.map((t) => t.id));
+      for (const c of changes) changed.set(c.targetId, (changed.get(c.targetId) ?? 0) + 1);
+    } catch (err) {
+      console.error("[dashboard] reading scan changes failed:", err);
+    }
+  }
 
   const hasTargets = coverage.targets > 0;
   const hasResults = scanners.length > 0;
@@ -163,6 +178,33 @@ export default async function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {changed.size > 0 && (
+            <Card>
+              <CardHeader>
+                <h2 className="text-base font-semibold text-gray-900">Changed since the baseline</h2>
+              </CardHeader>
+              <CardContent className="p-0">
+                <ul className="divide-y divide-gray-50">
+                  {byTarget
+                    .filter((t) => changed.has(t.id))
+                    .map((t) => (
+                      <li key={t.id} className="flex items-center justify-between px-6 py-3 text-sm">
+                        <Link
+                          href={targetHref(t.profileId, t.id)}
+                          className="font-mono text-gray-900 hover:text-samma-navy hover:underline"
+                        >
+                          {t.value}
+                        </Link>
+                        <span className="text-gray-500">
+                          {changed.get(t.id)} {changed.get(t.id) === 1 ? "change" : "changes"}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Targets by risk */}
           <Card>
