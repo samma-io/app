@@ -39,6 +39,7 @@ export const SCANNER_TYPES: Record<
 // Scanners Samma runs itself, keyed by the `scanner` value in scan_results.
 // Internal scans have no per-scan cost.
 export const INTERNAL_SCANNERS: Record<string, string> = {
+  "basic-scanner": "Host and web baseline",
   "detect-tls-scanner": "TLS",
   "detect-http-headers-scanner": "HTTP security headers",
   "detect-http-redirect-scanner": "HTTP redirects",

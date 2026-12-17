@@ -1,7 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { requireUserForAction } from "@/lib/auth";
 import { getActiveOrg, getActiveOrgRole } from "@/lib/org";
+import { getScannerDb } from "@/lib/scanner-db";
+import { acceptChange } from "@/lib/scan-changes";
 import { prisma } from "@/lib/prisma";
 import { generateToken, hashToken } from "@/lib/token";
 import { registerTargetWithOperator, removeTargetFromOperator } from "@/lib/operator";
@@ -673,4 +676,29 @@ export async function removeSiemInstance(siemId: string) {
 
   await prisma.siemInstance.delete({ where: { id: siem.id } });
   revalidatePath("/dashboard/siem");
+}
+
+// ─── Changes since the baseline ──────────────────────────────────────────────
+
+export async function acceptScanChange(change: {
+  targetId: string;
+  checkId: string;
+  endpoint: string;
+  key: string;
+  runId: string;
+}) {
+  const [org, user] = await Promise.all([getActiveOrg(), requireUserForAction()]);
+  if (!org) throw new Error("No active organization");
+
+  const target = await prisma.target.findFirst({
+    where: { id: change.targetId, profile: { organisationId: org.id } },
+    select: { id: true, profileId: true },
+  });
+  if (!target) throw new Error("Target not found");
+  const db = getScannerDb();
+  if (!db) throw new Error("Scan results are not available");
+
+  await acceptChange(prisma, db, { ...change, targetId: target.id }, user.id);
+  revalidatePath(`/dashboard/profiles/${target.profileId}/targets/${target.id}`);
+  revalidatePath("/dashboard");
 }

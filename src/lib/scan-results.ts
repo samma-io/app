@@ -18,6 +18,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
  */
 
 import { SEVERITIES } from "@/lib/severity";
+import { FACT_PREFIX, SCANNER as BASIC_SCANNER } from "@/lib/scan-diff";
 export { SEVERITIES };
 const LOOKBACK = Prisma.sql`now() - interval '90 days'`;
 const LEGACY_BATCH = Prisma.sql`interval '1 hour'`;
@@ -96,6 +97,8 @@ function latestCtes(ids: string[]) {
         AND s.raw->>'kind' IS NULL AND s.time > l.last - ${LEGACY_BATCH}
       WHERE s.samma_id = ANY(${ids}::text[]) AND s.time > ${LOOKBACK}
         AND (r.samma_id IS NOT NULL OR o.samma_id IS NOT NULL OR l.samma_id IS NOT NULL)
+        -- Facts are compared between runs (scan-changes.ts); they are not findings.
+        AND coalesce(s.raw->>'checkId', '') NOT LIKE ${FACT_PREFIX + "%"}
     )`;
 }
 
@@ -218,7 +221,8 @@ export async function latestRuns(db: PrismaClient, ids: string[]): Promise<Scann
       outcome: str(raw.outcome),
       finishedAt: isoTime(raw.finishedAt) ?? r.time.toISOString(),
       lastSeenAt: r.time.toISOString(),
-      findingCount: Number.isFinite(fc) ? fc : total,
+      // basic-scanner's run count includes its facts, which are not findings.
+      findingCount: Number.isFinite(fc) && r.scanner !== BASIC_SCANNER ? fc : total,
       severity,
     };
   });
