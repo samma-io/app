@@ -2,18 +2,7 @@
 
 import { AlertCircle } from "lucide-react";
 import { CopyButton } from "@/components/dashboard/copy-button";
-import { LATEST_BOX_VERSION } from "@/lib/box-report";
-
-const NS = "samma-scanner-box";
-const secret = (name: string, key: string) =>
-  `kubectl -n ${NS} create secret generic ${name} --from-file=${key}=/dev/stdin`;
-
-const INSTALL = `helm upgrade --install box oci://ghcr.io/samma-io/charts/samma-scanner-box \\
-  --namespace ${NS} --version ${LATEST_BOX_VERSION} \\
-  --set samma.existingSecret=samma-box-key \\
-  --set ai.provider=anthropic --set ai.model=claude-sonnet-5-6 \\
-  --set ai.existingSecret=samma-box-ai \\
-  --set 'allowedNetworks={192.168.1.0/24}'`;
+import { BOX_INSTALL, BOX_NAMESPACE, boxSecretCommand } from "@/lib/box-install";
 
 function Command({ text }: { text: string }) {
   return (
@@ -42,26 +31,26 @@ export function BoxKeyReveal({ boxKey, rotated, onDone }: { boxKey: string; rota
             Replace the key on the box. Run this, paste the key, then press Enter and Ctrl-D. The box uses it within a few
             minutes.
           </p>
-          <Command text={`${secret("samma-box-key", "key")} \\\n  --dry-run=client -o yaml | kubectl apply -f -`} />
+          <Command text={`${boxSecretCommand("samma-box-key", "key")} \\\n  --dry-run=client -o yaml | kubectl apply -f -`} />
         </div>
       ) : (
         <ol className="list-decimal space-y-4 pl-5">
           <li>
             Create the namespace in a Kubernetes cluster inside the network you want to scan.
-            <Command text={`kubectl create namespace ${NS}`} />
+            <Command text={`kubectl create namespace ${BOX_NAMESPACE}`} />
           </li>
           <li>
             Store the key above. Run this, paste the key, then press Enter and Ctrl-D.
-            <Command text={secret("samma-box-key", "key")} />
+            <Command text={boxSecretCommand("samma-box-key", "key")} />
           </li>
           <li>
             Store the API key of your own AI provider in the same way. It stays in your cluster; Samma never sees it.
-            <Command text={secret("samma-box-ai", "api-key")} />
+            <Command text={boxSecretCommand("samma-box-ai", "api-key")} />
           </li>
           <li>
             Install the box. Set <code className="rounded bg-white px-1 text-xs">allowedNetworks</code> to the networks it may
             scan: samma.io cannot change that later. The provider can be anthropic, openai, gemini or ollama.
-            <Command text={INSTALL} />
+            <Command text={BOX_INSTALL} />
           </li>
         </ol>
       )}

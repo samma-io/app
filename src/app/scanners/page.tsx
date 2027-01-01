@@ -18,8 +18,13 @@ import {
   Layers,
   ArrowRight,
   Github,
+  Box,
+  ListChecks,
+  Bot,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BOX_INSTALL, BOX_NAMESPACE, boxSecretCommand } from "@/lib/box-install";
 
 const detectScanners = [
   {
@@ -145,6 +150,62 @@ const howItWorks = [
     title: "Controlled from git",
     description:
       "Scanning is set by Ingress annotations, so it is reviewed and versioned with the rest of your manifests.",
+  },
+];
+
+const boxFlow = [
+  {
+    icon: ListChecks,
+    title: "You pick the targets",
+    description:
+      "Add internal addresses or host names to the box on samma.io. The box fetches the work over HTTPS. Nothing connects in to your network.",
+  },
+  {
+    icon: ShieldCheck,
+    title: "The box checks its limits",
+    description:
+      "It only scans the networks you set when you install it. samma.io shows that list but can't change it. A public address also needs proof that you own it.",
+  },
+  {
+    icon: Bot,
+    title: "AI agents run the scan",
+    description:
+      "They look for open ports, choose the scanners that fit what they find, and go through the results. They use your own AI provider, or your own Ollama server.",
+  },
+  {
+    icon: FileText,
+    title: "You read it on samma.io",
+    description:
+      "Findings show up next to the rest of your scans, with a written report per target. Targets are scanned again every week, or when you ask.",
+  },
+];
+
+const boxInstall = [
+  {
+    title: "Create the box",
+    description:
+      "In the dashboard, open Scanner boxes and choose New scanner box. You get a key that is shown once.",
+  },
+  {
+    title: "Store the two keys",
+    description:
+      "In a Kubernetes cluster inside your network, store the key of the box and the key of your AI provider. Run the commands one at a time. The last two wait for you to paste the key, then press Enter and Ctrl-D.",
+    commands: [
+      `kubectl create namespace ${BOX_NAMESPACE}`,
+      boxSecretCommand("samma-box-key", "key"),
+      boxSecretCommand("samma-box-ai", "api-key"),
+    ],
+  },
+  {
+    title: "Install it with Helm",
+    description:
+      "Set allowedNetworks to the networks it may scan. The AI provider can be anthropic, openai, gemini or ollama.",
+    commands: [BOX_INSTALL],
+  },
+  {
+    title: "Add targets",
+    description:
+      "The box shows as running within a few minutes. Add your first target and the scan starts.",
   },
 ];
 
@@ -379,6 +440,119 @@ export default function ScannersFeaturePage() {
               <pre className="bg-samma-navy text-gray-100 text-xs sm:text-sm rounded-lg p-4 overflow-x-auto">
                 <code>{ingressExample}</code>
               </pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Scanner box */}
+      <section id="scanner-box" className="scroll-mt-16 py-20 bg-white">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-16">
+            <h2 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-4">
+              Scan Your Internal Network with a Scanner Box
+            </h2>
+            <p className="text-lg text-gray-600 max-w-2xl mx-auto">
+              Some systems can&apos;t be reached from the internet, and
+              shouldn&apos;t be. Install a scanner box inside that network. It
+              scans from there and reports the findings to samma.io.
+            </p>
+          </div>
+
+          <h3 className="text-xl font-bold text-gray-900 mb-6">How it works</h3>
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-16">
+            {boxFlow.map((step) => (
+              <li
+                key={step.title}
+                className="border border-gray-200 rounded-lg p-6"
+              >
+                <div className="rounded-lg bg-samma-lavender p-3 w-fit mb-4">
+                  <step.icon className="h-6 w-6 text-samma-navy" />
+                </div>
+                <h4 className="text-lg font-bold text-gray-900 mb-2">
+                  {step.title}
+                </h4>
+                <p className="text-sm text-gray-600 leading-relaxed">
+                  {step.description}
+                </p>
+              </li>
+            ))}
+          </ol>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+            <div className="lg:col-span-2 min-w-0">
+              <h3 className="text-xl font-bold text-gray-900 mb-6">
+                How to install it
+              </h3>
+              <ol className="space-y-8">
+                {boxInstall.map((step, i) => (
+                  <li key={step.title} className="flex gap-4">
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-samma-navy text-sm font-bold text-white">
+                      {i + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-bold text-gray-900 mb-1">
+                        {step.title}
+                      </h4>
+                      <p className="text-gray-600 leading-relaxed">
+                        {step.description}
+                      </p>
+                      {step.commands?.map((command) => (
+                        <pre
+                          key={command}
+                          className="mt-3 bg-samma-navy text-gray-100 text-xs rounded-lg p-4 overflow-x-auto"
+                        >
+                          <code>{command}</code>
+                        </pre>
+                      ))}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div className="space-y-8">
+              <div>
+                <h3 className="text-xl font-bold text-gray-900 mb-3">
+                  What you need
+                </h3>
+                <ul className="list-disc space-y-2 pl-5 text-gray-600">
+                  <li>
+                    Kubernetes 1.25 or later, with a network plugin that
+                    enforces NetworkPolicy. k3s does.
+                  </li>
+                  <li>
+                    An API key from Anthropic, OpenAI or Google Gemini, or your
+                    own Ollama server. You pay your provider for the use.
+                  </li>
+                  <li>Permission to scan the systems you add.</li>
+                </ul>
+              </div>
+              <div>
+                <h3 className="text-xl font-bold text-gray-900 mb-3">
+                  What leaves your network
+                </h3>
+                <ul className="list-disc space-y-2 pl-5 text-gray-600">
+                  <li>
+                    <strong>To samma.io:</strong> findings, the written report,
+                    and the version, health and settings of the box.
+                  </li>
+                  <li>
+                    <strong>To your AI provider:</strong> the scan results the
+                    agents work with. Use Ollama to keep them inside.
+                  </li>
+                  <li>
+                    <strong>Stays on the box:</strong> raw scanner output and the
+                    agents&apos; conversations. Your AI key goes only to your provider.
+                  </li>
+                </ul>
+              </div>
+              <Link href="/dashboard/scanner-boxes" className="inline-block">
+                <Button variant="primary" size="lg">
+                  <Box className="mr-2 h-5 w-5" />
+                  Create a scanner box
+                </Button>
+              </Link>
             </div>
           </div>
         </div>
