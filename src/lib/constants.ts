@@ -23,6 +23,7 @@ export const NAV_LINKS = [
   { label: "SIEM", href: "/siem" },
   { label: "Integration", href: "/integration" },
   { label: "Partners", href: "/partners" },
+  { label: "News", href: "/news" },
   { label: "About", href: "/about" },
 ] as const;
 
