@@ -4,6 +4,7 @@ import { ApproveTargetButton } from "@/components/dashboard/approve-target-butto
 import { getActiveOrg, getActiveOrgRole } from "@/lib/org";
 import { isPlatformOrg } from "@/lib/ownership";
 import { prisma } from "@/lib/prisma";
+import { needsOwnership } from "@/lib/scanner-boxes";
 import { formatDate } from "@/lib/utils";
 
 // IP targets of every organisation that wait for approval. Platform OWNERs
@@ -12,17 +13,19 @@ export default async function ApprovalsPage() {
   const org = await getActiveOrg();
   if (!org || !isPlatformOrg(org.id) || (await getActiveOrgRole()) !== "OWNER") notFound();
 
-  const targets = await prisma.target.findMany({
+  const waiting = await prisma.target.findMany({
     where: {
       type: "ip",
       verifiedAt: null,
-      scannerStatus: { not: "LOCAL" },
+      OR: [{ scannerStatus: { not: "LOCAL" } }, { scannerBoxId: { not: null } }],
       profile: { organisation: { deletedAt: null } },
     },
     include: { profile: { select: { organisation: { select: { name: true } } } } },
     orderBy: { createdAt: "asc" },
     take: 200,
   });
+  // A private address on a scanner box needs no approval.
+  const targets = waiting.filter((t) => !t.scannerBoxId || needsOwnership(t));
 
   return (
     <div className="space-y-6">

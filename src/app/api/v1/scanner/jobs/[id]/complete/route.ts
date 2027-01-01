@@ -15,7 +15,7 @@ async function handlePost(req: NextRequest, { params }: { params: Promise<{ id: 
   if (body?.status !== "done" && body?.status !== "failed") {
     return NextResponse.json({ error: "Field 'status' must be 'done' or 'failed'" }, { status: 400 });
   }
-  await completeJob(job, body.status === "done", typeof body.error === "string" ? body.error.slice(0, 300) : null);
+  await completeJob(auth.key, job, body.status === "done", typeof body.error === "string" ? body.error.slice(0, 300) : null);
   return NextResponse.json({ ok: true });
 }
 

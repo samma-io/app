@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isLocalTarget, isPrivateIp, lookupHost } from "@/lib/network";
 import { JOB_ERRORS } from "@/lib/target-labels";
 import { hasOwnershipRecord, verificationValue } from "@/lib/ownership";
+import { needsOwnership } from "@/lib/scanner-boxes";
 import { scansStarted } from "@/lib/metrics/instrument";
 
 /**
@@ -25,7 +26,10 @@ export const MAX_DEFERRALS = 12;
 const RETRY_STEP_MS = 5 * 60 * 1000;
 const MAX_RETRY_MS = 60 * 60 * 1000;
 
-/** Pull and push never both scan: with an operator configured, there are no jobs. */
+/**
+ * Pull and push never both scan: with an operator configured, scanner clusters
+ * get no jobs. Scanner boxes always do: the operator never has their targets.
+ */
 export function pullEnabled(): boolean {
   return !process.env.OPERATOR_API_URL;
 }
@@ -35,17 +39,34 @@ export type ClaimedJob = {
   targetId: string;
   target: string;
   profile: "all" | "detect";
+  /** For a box: ownership of a public address is proven. Without it the box scans private addresses only. */
+  verified: boolean;
   leaseSeconds: number;
 };
 
-/** The targets a key may see. */
+/** The targets a key may see: a box its own, every other key only those of no box. */
 function visibleTargets(key: ScannerKey): Prisma.TargetWhereInput {
+  if (key.kind === "BOX") {
+    // Without its organisation a box sees nothing ("" matches no id).
+    return {
+      scannerBoxId: key.id,
+      profile: { organisationId: key.organisationId ?? "", organisation: { deletedAt: null } },
+    };
+  }
   return {
+    scannerBoxId: null,
     profile: {
       organisation: { deletedAt: null },
       ...(key.organisationId ? { organisationId: key.organisationId } : {}),
     },
   };
+}
+
+/** Those of them it may be given a job for. Box targets are checked in boxAllowed(). */
+function scannableTargets(key: ScannerKey): Prisma.TargetWhereInput {
+  return key.kind === "BOX"
+    ? visibleTargets(key)
+    : { ...visibleTargets(key), verifiedAt: { not: null }, scannerStatus: { not: "LOCAL" } };
 }
 
 async function releaseExpired(now: Date) {
@@ -63,9 +84,7 @@ async function releaseExpired(now: Date) {
 async function queueDue(key: ScannerKey, now: Date) {
   const due = await prisma.target.findMany({
     where: {
-      ...visibleTargets(key),
-      verifiedAt: { not: null },
-      scannerStatus: { not: "LOCAL" },
+      ...scannableTargets(key),
       scanJobs: {
         none: {
           OR: [
@@ -109,6 +128,30 @@ async function stillAllowed(target: {
   }
 }
 
+/**
+ * The same check for a box target. samma.io cannot look up a client's internal
+ * names, so a name is always handed out with the answer to "is ownership
+ * proven"; the box refuses a name that leads to a public address without it.
+ */
+async function boxAllowed(target: {
+  value: string;
+  type: "ip" | "dns";
+  verifiedAt: Date | null;
+  profile: { organisationId: string };
+}): Promise<{ verified: boolean } | "unverified" | { retry: string }> {
+  if (target.type === "ip") {
+    if (needsOwnership(target)) return "unverified";
+    return { verified: !!target.verifiedAt };
+  }
+  try {
+    const expected = await verificationValue(target.profile.organisationId);
+    return { verified: await hasOwnershipRecord(target.value, expected) };
+  } catch {
+    // Only a name that was proven before depends on the answer.
+    return target.verifiedAt ? { retry: JOB_ERRORS.lookupFailed } : { verified: false };
+  }
+}
+
 /** Puts a queued job aside for a while, or fails it after too many tries. */
 async function defer(job: { id: string; deferrals: number }, error: string, now: Date) {
   const deferrals = job.deferrals + 1;
@@ -122,7 +165,8 @@ async function defer(job: { id: string; deferrals: number }, error: string, now:
 }
 
 export async function claimJobs(key: ScannerKey, capacity: number): Promise<ClaimedJob[]> {
-  if (!pullEnabled()) return [];
+  const isBox = key.kind === "BOX";
+  if (!isBox && !pullEnabled()) return [];
   const now = new Date();
   await releaseExpired(now);
   await queueDue(key, now);
@@ -132,7 +176,7 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
       status: "QUEUED",
       // Deferred jobs stay out of the way of the others until their time.
       OR: [{ retryAt: null }, { retryAt: { lte: now } }],
-      target: { ...visibleTargets(key), verifiedAt: { not: null }, scannerStatus: { not: "LOCAL" } },
+      target: scannableTargets(key),
     },
     include: { target: { include: { profile: { select: { organisationId: true, type: true } } } } },
     orderBy: { createdAt: "asc" },
@@ -142,21 +186,26 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
   const claimed: ClaimedJob[] = [];
   for (const job of queued) {
     if (claimed.length >= capacity) break;
-    const allowed = await stillAllowed(job.target);
-    if (typeof allowed === "object") {
+    const allowed = isBox ? await boxAllowed(job.target) : await stillAllowed(job.target);
+    if (typeof allowed === "object" && "retry" in allowed) {
       await defer(job, allowed.retry, now);
       continue;
     }
-    if (allowed !== "yes") {
+    if (typeof allowed === "string" && allowed !== "yes") {
       await prisma.scanJob.updateMany({
         where: { id: job.id, status: "QUEUED" },
         data: {
           status: "FAILED",
           finishedAt: now,
-          error: allowed === "local" ? JOB_ERRORS.privateAddress : JOB_ERRORS.noRecord,
+          error:
+            allowed === "local"
+              ? JOB_ERRORS.privateAddress
+              : isBox
+                ? JOB_ERRORS.notApproved
+                : JOB_ERRORS.noRecord,
         },
       });
-      if (allowed === "unverified") {
+      if (allowed === "unverified" && !isBox) {
         await prisma.target.update({ where: { id: job.targetId }, data: { verifiedAt: null } });
       }
       continue;
@@ -183,6 +232,7 @@ export async function claimJobs(key: ScannerKey, capacity: number): Promise<Clai
       target: job.target.value,
       profile: job.target.profile.type === "FULL" ? "all" : "detect",
       leaseSeconds: LEASE_MS / 1000,
+      verified: typeof allowed === "object" ? allowed.verified : true,
     });
   }
   return claimed;
@@ -198,7 +248,7 @@ export async function heldJob(key: ScannerKey, jobId: string) {
       status: "CLAIMED",
       leaseExpiresAt: { gt: now },
       claimedAt: { gt: new Date(now.getTime() - MAX_JOB_MS) },
-      target: { ...visibleTargets(key), verifiedAt: { not: null } },
+      target: { ...visibleTargets(key), ...(key.kind === "BOX" ? {} : { verifiedAt: { not: null } }) },
     },
     include: { target: { select: { id: true, value: true } } },
   });
@@ -208,8 +258,14 @@ export async function extendLease(jobId: string) {
   await prisma.scanJob.update({ where: { id: jobId }, data: { leaseExpiresAt: new Date(Date.now() + LEASE_MS) } });
 }
 
-export async function completeJob(job: { id: string; attempts: number }, ok: boolean, error: string | null) {
-  const retry = !ok && job.attempts < MAX_ATTEMPTS;
+export async function completeJob(
+  key: ScannerKey,
+  job: { id: string; attempts: number },
+  ok: boolean,
+  error: string | null
+) {
+  // A box scan costs its owner AI usage: one that ran and failed is not repeated by itself.
+  const retry = !ok && key.kind !== "BOX" && job.attempts < MAX_ATTEMPTS;
   await prisma.scanJob.update({
     where: { id: job.id },
     data: retry

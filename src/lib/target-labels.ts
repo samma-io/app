@@ -20,6 +20,7 @@ export const JOB_ERRORS = {
   unresolved: "The name does not resolve",
   lookupFailed: "The DNS lookup failed",
   noRecord: "Ownership record not found",
+  notApproved: "This public address is not approved yet",
 } as const;
 
 /**
