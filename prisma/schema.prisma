@@ -67,29 +67,29 @@ model VerificationToken {
 // ─── Organisation ─────────────────────────────────────────────────────────────
 
 model Organisation {
-  id                String    @id @default(cuid())
-  name              String
+  id                 String    @id @default(cuid())
+  name               String
   // Linked Clerk Organization (members, invites, billing live there).
-  clerkOrgId        String?   @unique
+  clerkOrgId         String?   @unique
   // Set when the org is deleted in Clerk: data is kept, the org is locked.
-  deletedAt         DateTime?
+  deletedAt          DateTime?
   // Clerk Billing plan slug and the start of its current period (PR 3).
-  planSlug          String?
-  planPeriodStart   DateTime?
+  planSlug           String?
+  planPeriodStart    DateTime?
   // Billing details, edited by OWNERs on /dashboard/settings/billing-details.
-  billingName       String?
-  billingEmail      String?
-  billingAddress1   String?
-  billingAddress2   String?
-  billingPostalCode String?
-  billingCity       String?
-  billingCountry    String? // ISO 3166-1 alpha-2
-  billingVatId      String?
+  billingName        String?
+  billingEmail       String?
+  billingAddress1    String?
+  billingAddress2    String?
+  billingPostalCode  String?
+  billingCity        String?
+  billingCountry     String? // ISO 3166-1 alpha-2
+  billingVatId       String?
   // Value of the org's DNS ownership TXT record (src/lib/ownership.ts). Made on
   // first use. Not a secret: it is published in DNS.
   verificationSecret String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   members   OrgMembership[]
   profiles  Profile[]
@@ -184,17 +184,24 @@ model Target {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  clusterId String? // the cluster whose operator added it (X-Samma-Cluster)
+  clusterId    String? // the cluster whose operator added it (X-Samma-Cluster)
+  // Set: only this scanner box scans it (src/lib/scanner-boxes.ts). Such a
+  // target is always LOCAL, so nothing outside the box does.
+  scannerBoxId String?
 
   profile Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   cluster Cluster? @relation(fields: [clusterId], references: [id], onDelete: SetNull)
 
+  scannerBox ScannerKey? @relation(fields: [scannerBoxId], references: [id], onDelete: SetNull)
+
   externalScanRuns ExternalScanRun[]
   scanJobs         ScanJob[]
+  scanReports      ScanReport[]
   scanBaselines    ScanBaseline[]
 
   @@index([profileId])
   @@index([clusterId])
+  @@index([scannerBoxId])
 }
 
 // ─── Clusters ────────────────────────────────────────────────────────────────
@@ -237,23 +244,33 @@ model ApiToken {
 
 // ─── Scanner clusters ────────────────────────────────────────────────────────
 
+enum ScannerKind {
+  CLUSTER
+  BOX // Highground in a client's own network: scans only its own targets
+}
+
 // A key for a scanner cluster that fetches its work from samma.io
 // (/api/v1/scanner/*). Without an organisation it is a Samma-wide key and sees
 // every organisation's targets. It is not an ApiToken, so it cannot call the
 // other /api/v1 routes. Only the SHA-256 hash is stored.
 model ScannerKey {
-  id             String    @id @default(cuid())
+  id             String      @id @default(cuid())
   organisationId String?
   name           String
-  keyHash        String    @unique // SHA-256(rawKey), hex-encoded
+  keyHash        String      @unique // SHA-256(rawKey), hex-encoded
   keyLast4       String
+  kind           ScannerKind @default(CLUSTER) // a BOX always has an organisation (CHECK in the migration)
   clusterName    String? // X-Samma-Cluster of the last call
+  version        String? // BOX: reported by the box
+  report         Json? // BOX: latest validated status, see src/lib/box-report.ts
+  reportedAt     DateTime?
   lastSeenAt     DateTime?
   revokedAt      DateTime?
-  createdAt      DateTime  @default(now())
+  createdAt      DateTime    @default(now())
 
   organisation Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   jobs         ScanJob[]
+  targets      Target[]
 
   @@index([organisationId])
 }
@@ -286,9 +303,25 @@ model ScanJob {
 
   target     Target      @relation(fields: [targetId], references: [id], onDelete: Cascade)
   scannerKey ScannerKey? @relation(fields: [scannerKeyId], references: [id], onDelete: SetNull)
+  report     ScanReport?
 
   @@index([targetId, createdAt])
   @@index([status, createdAt])
+}
+
+// The report a scanner box wrote about one job. Written by an AI from scan
+// results: show it as plain text, never as HTML.
+model ScanReport {
+  id        String   @id @default(cuid())
+  jobId     String   @unique
+  targetId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  job    ScanJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  target Target  @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([targetId, createdAt])
 }
 
 // ─── External Scanners ────────────────────────────────────────────────────────

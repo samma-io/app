@@ -13,6 +13,7 @@ import { checkReachability } from "@/lib/reachability";
 import { isPlatformOrg, verifyDnsTarget } from "@/lib/ownership";
 import { pullEnabled, queueRescan } from "@/lib/scan-jobs";
 import { SCANNER_KEY_PREFIX } from "@/lib/scanner-auth";
+import { addBoxTarget, BoxError, createBox, needsOwnership, removeBox, rotateBoxKey } from "@/lib/scanner-boxes";
 import { getExternalScanner } from "@/lib/external-scanners";
 import { startExternalScans } from "@/lib/external-scans";
 import { encryptSecret, SecretBoxNotConfigured } from "@/lib/secret-box";
@@ -52,6 +53,7 @@ export async function deleteProfile(profileId: string) {
   // the records available for retry.
   const failedRemovals: string[] = [];
   for (const target of profile.targets) {
+    if (target.scannerBoxId) continue; // the operator never had it
     const result = await removeTargetFromOperator(target.value);
     if (result === "failed") failedRemovals.push(target.value);
   }
@@ -141,7 +143,7 @@ export async function deleteTarget(targetId: string, profileId: string) {
   });
   if (!target) throw new Error("Target not found");
 
-  const result = await removeTargetFromOperator(target.value);
+  const result = target.scannerBoxId ? "removed" : await removeTargetFromOperator(target.value);
   if (result === "failed") {
     throw new Error(
       `Operator failed to remove scanners for target "${target.value}". Target was not deleted.`
@@ -203,6 +205,7 @@ export async function undeployTarget(targetId: string, profileId: string) {
     where: { id: targetId, profile: { organisationId: org.id } },
   });
   if (!target) throw new Error("Target not found");
+  if (target.scannerBoxId) throw new Error("A scanner box scans this target");
 
   const result = await removeTargetFromOperator(target.value);
   if (result === "failed") {
@@ -265,9 +268,13 @@ export async function approveIpTarget(targetId: string) {
 
 // Start the scans a newly verified target was waiting for.
 async function startVerifiedTarget(
-  target: { id: string; value: string; scannerStatus: string },
+  target: { id: string; value: string; scannerStatus: string; scannerBoxId: string | null },
   profile: { id: string; type: ProfileType }
 ) {
+  if (target.scannerBoxId) {
+    await queueRescan(target.id);
+    return;
+  }
   if (target.scannerStatus === "LOCAL") return;
   const deployed = await registerTargetWithOperator(target.value, target.id, profile.type, profile.id)
     .catch((err) => { console.error("[operator] registration failed:", err); return false; });
@@ -321,7 +328,56 @@ export async function revokeScannerKey(keyId: string) {
   revalidatePath("/dashboard/scanners");
 }
 
-// Scan a target again with a scanner cluster.
+// ─── Scanner boxes ───────────────────────────────────────────────────────────
+
+async function requireBoxOwner() {
+  const org = await getActiveOrg();
+  if (!org) throw new Error("No active organization");
+  if ((await getActiveOrgRole()) !== "OWNER") throw new BoxError("Only an owner can manage scanner boxes");
+  return org;
+}
+
+// Next.js hides thrown messages in production, so those for the user are returned.
+async function boxAction<T>(run: () => Promise<T>): Promise<T | { error: string }> {
+  try {
+    const result = await run();
+    revalidatePath("/dashboard", "layout");
+    return result;
+  } catch (err) {
+    if (err instanceof BoxError) return { error: err.message };
+    throw err;
+  }
+}
+
+export async function createScannerBox(name: string): Promise<{ id: string; key: string } | { error: string }> {
+  return boxAction(async () => createBox((await requireBoxOwner()).id, name));
+}
+
+export async function rotateScannerBoxKey(boxId: string): Promise<{ key: string } | { error: string }> {
+  return boxAction(async () => ({ key: await rotateBoxKey((await requireBoxOwner()).id, boxId) }));
+}
+
+export async function removeScannerBox(boxId: string): Promise<{ ok: true } | { error: string }> {
+  return boxAction(async () => {
+    await removeBox((await requireBoxOwner()).id, boxId);
+    return { ok: true as const };
+  });
+}
+
+export async function addScannerBoxTarget(
+  boxId: string,
+  profileId: string,
+  value: string,
+  label?: string
+): Promise<{ targetId: string } | { error: string }> {
+  return boxAction(async () => {
+    const target = await addBoxTarget((await requireBoxOwner()).id, boxId, profileId, value, label);
+    targetsCreated.inc({ source: "dashboard" });
+    return { targetId: target.id };
+  });
+}
+
+// Scan a target again with a scanner cluster or its box.
 export async function rescanTarget(targetId: string) {
   const org = await getActiveOrg();
   if (!org) throw new Error("No active organization");
@@ -330,7 +386,10 @@ export async function rescanTarget(targetId: string) {
     where: { id: targetId, profile: { organisationId: org.id } },
   });
   if (!target) throw new Error("Target not found");
-  if (!pullEnabled() || !target.verifiedAt || target.scannerStatus === "LOCAL") {
+  const scannable = target.scannerBoxId
+    ? !needsOwnership(target)
+    : pullEnabled() && target.verifiedAt && target.scannerStatus !== "LOCAL";
+  if (!scannable) {
     throw new Error("This target cannot be scanned");
   }
   await queueRescan(target.id);

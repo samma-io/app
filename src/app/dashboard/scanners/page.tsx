@@ -59,7 +59,7 @@ export default async function ScannersPage() {
   const platform = isPlatformOrg(org.id);
   const [scannerKeys, role] = await Promise.all([
     prisma.scannerKey.findMany({
-      where: { revokedAt: null, OR: [{ organisationId: org.id }, ...(platform ? [{ organisationId: null }] : [])] },
+      where: { kind: "CLUSTER", revokedAt: null, OR: [{ organisationId: org.id }, ...(platform ? [{ organisationId: null }] : [])] },
       orderBy: { createdAt: "asc" },
     }),
     getActiveOrgRole(),

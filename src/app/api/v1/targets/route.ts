@@ -353,9 +353,11 @@ async function handleDelete(req: NextRequest) {
   }
 
   // 6. Remove from operator (fire-and-forget)
-  removeTargetFromOperator(target.value).catch(
-    (err) => console.error("[operator] remove on API delete failed:", err)
-  );
+  if (!target.scannerBoxId) {
+    removeTargetFromOperator(target.value).catch(
+      (err) => console.error("[operator] remove on API delete failed:", err)
+    );
+  }
 
   // 7. Delete from DB
   await prisma.target.delete({ where: { id: target.id } });

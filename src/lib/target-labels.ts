@@ -14,12 +14,22 @@ export function reachabilityLabel(status: ReachabilityStatus): string {
   return "Unknown";
 }
 
-/** Why samma.io itself did not hand a scan job to a scanner cluster. */
+/** Why a target was not scanned, in words the dashboard may show. */
 export const JOB_ERRORS = {
   privateAddress: "Resolves to a private address",
   unresolved: "The name does not resolve",
   lookupFailed: "The DNS lookup failed",
   noRecord: "Ownership record not found",
+  notApproved: "This public address is not approved yet",
+  // Sent by a scanner box (highground: netpolicy.py, box_results.py, connector.py).
+  // Change both together: a text that is not listed here is not shown.
+  boxOutside: "The address is outside the networks allowed on the box",
+  boxUnproven: "The name or address is public and its ownership is not proven",
+  boxUnresolved: "The box cannot resolve the name",
+  boxAiKey: "The AI provider rejected the key of the box",
+  boxAiLimit: "The AI provider refused the request: a limit or the credit is used up",
+  boxScanFailed: "The scan failed on the box",
+  boxTimedOut: "The scan did not finish in time",
 } as const;
 
 /**
