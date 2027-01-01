@@ -60,3 +60,28 @@ export function parseBoxStatus(body: unknown): ParsedStatus {
     },
   };
 }
+
+/** The newest released box (chart samma-scanner-box). Change it with each box-vX.Y.Z release of highground. */
+export const LATEST_BOX_VERSION = "0.1.0";
+
+/** True when the box runs an older release than the newest one. */
+export function updateAvailable(version: string | null, latest = LATEST_BOX_VERSION): boolean {
+  const parse = (v: string) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split(".").map(Number) : null);
+  const have = version ? parse(version) : null;
+  const want = parse(latest);
+  if (!have || !want) return false;
+  const i = want.findIndex((n, k) => n !== have[k]);
+  return i !== -1 && want[i] > have[i];
+}
+
+export type BoxState = "waiting" | "running" | "attention" | "silent";
+
+// A box reports every five minutes; two missed reports are not yet a problem.
+const SILENT_MS = 16 * 60 * 1000;
+
+export function boxState(box: { reportedAt: Date | null; report: unknown }, now = Date.now()): BoxState {
+  if (!box.reportedAt) return "waiting";
+  if (now - box.reportedAt.getTime() > SILENT_MS) return "silent";
+  const parsed = parseBoxStatus(box.report);
+  return parsed.ok && parsed.status.ai.ok && parsed.status.components.every((c) => c.ready) ? "running" : "attention";
+}

@@ -7,7 +7,7 @@ import { getActiveOrg } from "@/lib/org";
 import { prisma } from "@/lib/prisma";
 import { getScannerDb } from "@/lib/scanner-db";
 import { formatDate } from "@/lib/utils";
-import { LOCAL_TARGET_HINT, reachabilityLabel, scanJobNote, scannerLabel } from "@/lib/target-labels";
+import { JOB_ERRORS, LOCAL_TARGET_HINT, reachabilityLabel, scanJobNote } from "@/lib/target-labels";
 import {
   ScanResultsAccordion,
   type ScanResult,
@@ -23,7 +23,8 @@ import { SeverityChips } from "@/components/dashboard/severity-tiles";
 import { OwnershipCard } from "@/components/dashboard/ownership-card";
 import { verificationValue } from "@/lib/ownership";
 import { RescanTargetButton } from "@/components/dashboard/rescan-target-button";
-import { pullEnabled, pullStatusLabel } from "@/lib/scan-jobs";
+import { pullEnabled, targetScan } from "@/lib/scan-jobs";
+import { needsOwnership } from "@/lib/scanner-boxes";
 
 interface Props {
   params: Promise<{ id: string; targetId: string }>;
@@ -40,12 +41,23 @@ export default async function TargetDetailPage({ params }: Props) {
       id: targetId,
       profile: { id: profileId, organisationId: org.id },
     },
-    include: { profile: true, scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, error: true } } },
+    include: { profile: true, scannerBox: { select: { id: true, name: true } }, scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, error: true } } },
   });
 
   if (!target) notFound();
   const pull = pullEnabled();
-  const jobNote = pull && target.scannerStatus !== "LOCAL" ? scanJobNote(target.scanJobs[0]) : null;
+  const box = target.scannerBox;
+  const local = target.scannerStatus === "LOCAL" && !box;
+  const scan = targetScan(target);
+  const jobNote = box || (pull && !local) ? scanJobNote(target.scanJobs[0]) : null;
+  // A name on a box needs proof only when the box says it leads to a public address.
+  const askOwnership = box
+    ? needsOwnership(target) || (!target.verifiedAt && target.scanJobs[0]?.error === JOB_ERRORS.boxUnproven)
+    : !target.verifiedAt && !local;
+  const report = await prisma.scanReport.findFirst({
+    where: { targetId: target.id },
+    orderBy: { createdAt: "desc" },
+  });
 
   // ── External scanners ───────────────────────────────────────────────────────
   // Fetch results of runs still in progress before reading them.
@@ -190,15 +202,9 @@ export default async function TargetDetailPage({ params }: Props) {
               <dt className="text-gray-400 mb-0.5">Scanner status</dt>
               <dd>
                 <Badge className={scannerBadgeClass}>
-                  {target.scannerStatus === "LOCAL"
-                    ? scannerLabel(target.scannerStatus)
-                    : !target.verifiedAt
-                    ? "Unverified"
-                    : pull
-                    ? pullStatusLabel(target.scanJobs[0])
-                    : scannerLabel(target.scannerStatus)}
+                  {scan.label}
                 </Badge>
-                {pull && !!target.verifiedAt && target.scannerStatus !== "LOCAL" && (
+                {scan.canRescan && (
                   <RescanTargetButton targetId={target.id} disabled={false} />
                 )}
               </dd>
@@ -215,7 +221,17 @@ export default async function TargetDetailPage({ params }: Props) {
                 <dd className="text-gray-600">{jobNote}</dd>
               </div>
             )}
-            {target.scannerStatus === "LOCAL" && (
+            {box && (
+              <div>
+                <dt className="text-gray-400 mb-0.5">Scanner box</dt>
+                <dd>
+                  <Link href={`/dashboard/scanner-boxes/${box.id}`} className="text-samma-navy hover:underline">
+                    {box.name}
+                  </Link>
+                </dd>
+              </div>
+            )}
+            {local && (
               <div className="col-span-full">
                 <dt className="text-gray-400 mb-0.5">Why not scanned</dt>
                 <dd className="text-gray-600">{LOCAL_TARGET_HINT}</dd>
@@ -237,7 +253,7 @@ export default async function TargetDetailPage({ params }: Props) {
         </CardContent>
       </Card>
 
-      {!target.verifiedAt && target.scannerStatus !== "LOCAL" && (
+      {askOwnership && (
         <OwnershipCard
           targetId={target.id}
           host={target.value}
@@ -247,6 +263,24 @@ export default async function TargetDetailPage({ params }: Props) {
       )}
 
       {changes && changes.compared > 0 && <ScanChangesCard changes={changes.changes} />}
+
+      {report && (
+        <Card>
+          <CardHeader>
+            <h2 className="text-base font-semibold text-gray-900">Report</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Written by the AI agents of the scanner box, {formatDate(report.createdAt.toISOString())}. Check it against the
+              findings before you act on it.
+            </p>
+          </CardHeader>
+          <CardContent>
+            {/* Plain text on purpose: it is written from untrusted scan data. */}
+            <pre className="max-h-[40rem] overflow-auto whitespace-pre-wrap break-words font-sans text-sm text-gray-800">
+              {report.body}
+            </pre>
+          </CardContent>
+        </Card>
+      )}
 
       {/* External scans */}
       <Card>

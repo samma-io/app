@@ -1,7 +1,7 @@
-import type { Prisma, ScannerKey } from "@prisma/client";
+import type { ScannerStatus, Prisma, ScannerKey } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isLocalTarget, isPrivateIp, lookupHost } from "@/lib/network";
-import { JOB_ERRORS } from "@/lib/target-labels";
+import { JOB_ERRORS, scannerLabel } from "@/lib/target-labels";
 import { hasOwnershipRecord, verificationValue } from "@/lib/ownership";
 import { needsOwnership } from "@/lib/scanner-boxes";
 import { scansStarted } from "@/lib/metrics/instrument";
@@ -289,4 +289,25 @@ export function pullStatusLabel(latest: { status: string } | undefined): string 
   if (!latest || latest.status === "QUEUED") return "Queued";
   if (latest.status === "CLAIMED") return "Scanning";
   return latest.status === "DONE" ? "Scanned" : "Failed";
+}
+
+/** How a target is scanned: what the dashboard calls its state, and whether Rescan works. */
+export function targetScan(target: {
+  type: "ip" | "dns";
+  value: string;
+  scannerStatus: ScannerStatus;
+  scannerBoxId: string | null;
+  verifiedAt: Date | null;
+  scanJobs: { status: string }[];
+}): { label: string; canRescan: boolean } {
+  if (target.scannerBoxId) {
+    return needsOwnership(target)
+      ? { label: "Unverified", canRescan: false }
+      : { label: pullStatusLabel(target.scanJobs[0]), canRescan: true };
+  }
+  if (target.scannerStatus === "LOCAL") return { label: scannerLabel("LOCAL"), canRescan: false };
+  if (!target.verifiedAt) return { label: "Unverified", canRescan: false };
+  return pullEnabled()
+    ? { label: pullStatusLabel(target.scanJobs[0]), canRescan: true }
+    : { label: scannerLabel(target.scannerStatus), canRescan: false };
 }
