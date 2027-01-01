@@ -10,9 +10,9 @@ import { ProfileExternalScanners } from "@/components/dashboard/profile-external
 import { getActiveOrg } from "@/lib/org";
 import { prisma } from "@/lib/prisma";
 import { formatDate } from "@/lib/utils";
-import { LOCAL_TARGET_HINT, reachabilityLabel, scannerLabel } from "@/lib/target-labels";
+import { LOCAL_TARGET_HINT, reachabilityLabel } from "@/lib/target-labels";
 import { RescanTargetButton } from "@/components/dashboard/rescan-target-button";
-import { pullEnabled, pullStatusLabel } from "@/lib/scan-jobs";
+import { pullEnabled, targetScan } from "@/lib/scan-jobs";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -31,6 +31,7 @@ export default async function ProfileDetailPage({ params }: Props) {
         orderBy: { createdAt: "desc" },
         include: {
           cluster: { select: { name: true } },
+          scannerBox: { select: { name: true } },
           scanJobs: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true } },
         },
       },
@@ -95,7 +96,7 @@ export default async function ProfileDetailPage({ params }: Props) {
                     Label
                   </th>
                   <th className="px-6 py-3 text-left font-medium text-gray-500">
-                    Cluster
+                    Cluster / box
                   </th>
                   <th className="px-6 py-3 text-left font-medium text-gray-500">
                     Added
@@ -138,7 +139,7 @@ export default async function ProfileDetailPage({ params }: Props) {
                       {target.label ?? "—"}
                     </td>
                     <td className="px-6 py-3 text-gray-500 font-mono">
-                      {target.cluster?.name ?? "—"}
+                      {target.scannerBox?.name ?? target.cluster?.name ?? "—"}
                     </td>
                     <td className="px-6 py-3 text-gray-400">
                       {formatDate(target.createdAt.toISOString())}
@@ -150,15 +151,9 @@ export default async function ProfileDetailPage({ params }: Props) {
                             ? "bg-green-100 text-green-800"
                             : "bg-gray-100 text-gray-600"
                         }
-                        title={target.scannerStatus === "LOCAL" ? LOCAL_TARGET_HINT : undefined}
+                        title={target.scannerStatus === "LOCAL" && !target.scannerBoxId ? LOCAL_TARGET_HINT : undefined}
                       >
-                        {target.scannerStatus === "LOCAL"
-                          ? scannerLabel(target.scannerStatus)
-                          : !target.verifiedAt
-                          ? "Unverified"
-                          : pull
-                          ? pullStatusLabel(target.scanJobs[0])
-                          : scannerLabel(target.scannerStatus)}
+                        {targetScan(target).label}
                       </Badge>
                     </td>
                     <td className="px-6 py-3">
@@ -176,10 +171,10 @@ export default async function ProfileDetailPage({ params }: Props) {
                     </td>
                     <td className="px-6 py-3 text-right opacity-0 group-hover:opacity-100 transition-opacity">
                       <div className="flex items-center justify-end gap-1">
-                        {pull ? (
+                        {pull || target.scannerBoxId ? (
                           <RescanTargetButton
                             targetId={target.id}
-                            disabled={!target.verifiedAt || target.scannerStatus === "LOCAL"}
+                            disabled={!targetScan(target).canRescan}
                           />
                         ) : (
                         <TargetScannerButtons

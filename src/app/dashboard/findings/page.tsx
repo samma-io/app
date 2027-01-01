@@ -31,12 +31,13 @@ export default async function FindingsPage({ searchParams }: Props) {
   // Every target of the org, or the one asked for — which must be the org's.
   const targets = await prisma.target.findMany({
     where: { profile: { organisationId: org.id }, ...(sp.target ? { id: sp.target } : {}) },
-    select: { id: true, value: true, profileId: true },
+    select: { id: true, value: true, profileId: true, scannerBox: { select: { name: true } } },
   });
   if (sp.target && targets.length === 0) notFound();
 
   const ids = targets.map((t) => t.id);
-  const targetValues = new Map(targets.map((t) => [t.id, t.value]));
+  // Two boxes can each have a 192.168.1.4, so a box target is named with its box.
+  const targetValues = new Map(targets.map((t) => [t.id, t.scannerBox ? `${t.value} (${t.scannerBox.name})` : t.value]));
 
   let internal: Finding[] = [];
   let dbAvailable = getScannerDb() !== null;
